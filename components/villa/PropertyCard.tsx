@@ -76,12 +76,26 @@ export default function PropertyCard({ property: p }: Props) {
       </div>
 
       <div className="prop-body">
-        <div className="prop-type">{communityLabel(p)}</div>
-        <div className="prop-name-row">
-          <div className="prop-name">{p.title}</div>
+        {/* Same card header as Mexican Reserve: name (always one line) on the
+            left, price block on the right — FROM / $rate / USD / night. */}
+        <div className="prop-head">
+          <div className="prop-head-text">
+            <div className="prop-type">{communityLabel(p) || '\u00A0'}</div>
+            <div className="prop-name" title={p.title}>{p.title}</div>
+          </div>
           {rate ? (
-            <div className="prop-price">{es ? 'Desde' : 'From'} <strong>{formatPrice(rate)}</strong> <span>{es ? '/ noche' : '/ night'}</span></div>
-          ) : null}
+            <div className="prop-price">
+              <span className="prop-price-from">{es ? 'Desde' : 'From'}</span>
+              <strong>{formatPrice(rate)}</strong>
+              <span className="prop-price-per">{es ? 'USD / noche' : 'USD / night'}</span>
+            </div>
+          ) : (
+            <div className="prop-price prop-price--inquire">
+              <span className="prop-price-from">{es ? 'Tarifa' : 'Please'}</span>
+              <strong>{es ? 'Consultar' : 'Inquire'}</strong>
+              <span className="prop-price-per">{es ? 'por noche' : 'for rates'}</span>
+            </div>
+          )}
         </div>
         <div className="prop-amenities">
           <span className="prop-amenity">{BED_SVG}{es ? `${p.bedrooms} ${p.bedrooms !== 1 ? 'recámaras' : 'recámara'}` : `${p.bedrooms} bedroom${p.bedrooms !== 1 ? 's' : ''}`}</span>

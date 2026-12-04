@@ -271,7 +271,7 @@ export default function Sidebar({
               <div className="iq-from">Starting from</div>
               <div className="iq-price">
                 <span className="iq-amount">{minRate ? formatPrice(minRate) : '—'}</span>
-                <span className="iq-per">/ night</span>
+                <span className="iq-per">{es ? 'USD / noche' : 'USD / night'}</span>
               </div>
               {minStayNights > 0 && <div className="iq-min-stay">{es ? `Estancia mínima de ${minStayNights} noche${minStayNights !== 1 ? 's' : ''}` : `${minStayNights}-night minimum stay`}</div>}
             </>
