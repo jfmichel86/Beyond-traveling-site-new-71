@@ -4,6 +4,8 @@ import PropertyDetail, {
 } from './PropertyDetail'
 
 export const revalidate = 60
+// Room for the page to rebuild even when Sanity or the booking calendar is slow.
+export const maxDuration = 30
 export const dynamicParams = true
 
 export async function generateStaticParams() {

@@ -22,6 +22,17 @@ const cormorant = Cormorant_Garamond({
   display: "swap",
 });
 
+// Real semi-bold (600) of the same serif, loaded ONLY for prices on the
+// villa cards — same "bold, compact" price style as Mexican Reserve. Kept as
+// its own font variable so other text on the site doesn't change weight.
+const cormorantPrice = Cormorant_Garamond({
+  subsets: ["latin"],
+  weight: ["600"],
+  style: ["normal"],
+  variable: "--font-cormorant-price",
+  display: "swap",
+});
+
 const inter = Inter({
   subsets: ["latin"],
   weight: ["400", "500", "600"],
@@ -84,8 +95,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const properties = (await getProperties()).map(({ slug, title }) => ({ slug, title }));
 
   return (
-    <html lang="en" className={`${cormorant.variable} ${inter.variable}`} suppressHydrationWarning>
-     <body className={`${inter.className} ${cormorant.variable} ${inter.variable} bg-white text-slate-900`}>
+    <html lang="en" className={`${cormorant.variable} ${cormorantPrice.variable} ${inter.variable}`} suppressHydrationWarning>
+     <body className={`${inter.className} ${cormorant.variable} ${cormorantPrice.variable} ${inter.variable} bg-white text-slate-900`}>
     <script
       dangerouslySetInnerHTML={{
         __html: REVEAL_BOOT,

@@ -21,6 +21,7 @@
   --sand-dark:      #DCCEB2;  /* bt-sand-dark */
   --gold:           #B8863E;  /* bt-gold */
   --gold-light:     #D4AC6E;  /* bt-gold-light */
+  --price-on-light: #B4552F;  /* prices on light backgrounds (same as MR); gold on navy */
   --white:          #FEFEFE;
   --text-on-dark:   #EFF6FB;
   --sidebar-top:    104px;  /* compact header (~77px) + breathing room */
@@ -32,7 +33,7 @@
 /* Mexican Reserve has no Tailwind reset — undo the bits of Tailwind's
    preflight that change how its markup looks. */
 .mr-villa svg { display: inline-block; vertical-align: middle; }
-.mr-villa button { background: none; }
+.mr-villa button { background: none; touch-action: manipulation; }
 .mr-villa table { border-collapse: collapse; }
 
 /* ── Ported rules ─────────────────────────────────────────── */
@@ -59,7 +60,7 @@
 .mr-villa .dp-panel-footer { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 0; margin-top: 2px; }
 .mr-villa .dp-clear-btn { font-family: var(--font-inter, Inter), sans-serif; font-size: 13px; font-weight: 400; color: var(--charcoal-light); background: none; border: none; cursor: pointer; text-decoration: underline; transition: color .15s; }
 .mr-villa .dp-clear-btn:hover { color: var(--charcoal); }
-.mr-villa .dp-done-btn { font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-ocean); background: none; border: none; border-bottom: 1px solid var(--ocean); padding: 4px 0; cursor: pointer; transition: color .18s, border-color .18s; }
+.mr-villa .dp-done-btn { font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-ocean); background: none; border: none; border-bottom: 1px solid var(--ocean); padding: 4px 0; cursor: pointer; transition: color .18s, border-color .18s; }
 .mr-villa .dp-done-btn:hover { color: var(--gold); border-color: var(--gold); }
 .mr-villa .dp-tabs { display: flex; justify-content: center; padding: 14px 32px 12px; border-bottom: 1px solid var(--sand); }
 .mr-villa .dp-toggle-group { display: inline-flex; border: 1.5px solid var(--charcoal); border-radius: 6px; overflow: hidden; background: none; padding: 0; gap: 0; }
@@ -87,7 +88,7 @@
 .mr-villa .dp-month-tile { font-family: var(--font-inter, Inter), sans-serif; font-size: 13px; font-weight: 400; color: var(--charcoal); background: none; border: 1px solid var(--sand-dark); border-radius: 4px; cursor: pointer; text-align: center; line-height: 1.3; flex: 0 0 calc((100% - 30px) / 6); height: 56px; display: flex; align-items: center; justify-content: center; scroll-snap-align: start; white-space: nowrap; padding: 0 8px; transition: background .15s, border-color .15s, color .15s; }
 .mr-villa .dp-month-tile:hover { border-color: var(--ocean-mid); color: var(--deep-ocean); }
 .mr-villa .dp-month-tile.dp-active { background: var(--deep-ocean); border-color: var(--deep-ocean); color: var(--white); }
-.mr-villa .s-eye { font-family: var(--font-inter, Inter), sans-serif; font-weight: 400; font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: var(--ocean); margin-bottom: 16px; }
+.mr-villa .s-eye { font-family: var(--font-inter, Inter), sans-serif; font-weight: 500; font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: var(--ocean); margin-bottom: 16px; }
 .mr-villa .s-title { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-weight: 400; font-size: clamp(32px,3.8vw,52px); line-height: 1.10; color: var(--deep-ocean); letter-spacing: .01em; margin-bottom: 20px; }
 .mr-villa .s-title em { font-style: italic; color: var(--ocean-mid); }
 @media (max-width: 720px) {
@@ -139,28 +140,31 @@
 .mr-villa .car-dot.car-dot-active { background: var(--white); }
 .mr-villa .prop-badge {
   position: absolute; top: 14px; left: 14px; z-index: 2;
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400;
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500;
   letter-spacing: .13em; text-transform: uppercase; color: var(--text-on-dark);
   background: rgba(30,58,95,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255,255,255,.14); padding: 5px 10px; border-radius: 2px;
 }
 .mr-villa .prop-loc-badge {
   position: absolute; bottom: 14px; left: 14px; z-index: 2;
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400;
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500;
   letter-spacing: .13em; text-transform: uppercase; color: var(--text-on-dark);
   background: rgba(30,58,95,.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255,255,255,.14); padding: 5px 11px; border-radius: 2px;
 }
 .mr-villa .prop-body { padding: 16px 18px 18px; }
 .mr-villa .prop-type {
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 400;
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 500;
   letter-spacing: .15em; text-transform: uppercase; color: var(--ocean); margin-bottom: 7px;
 }
-.mr-villa .prop-name-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+/* Card header — same layout as Mexican Reserve (Oct 2026): name on the
+   left (always one line, "…" if too long), price block on the right. */
+.mr-villa .prop-head { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; min-height: 47px; }
+.mr-villa .prop-head-text { flex: 1; min-width: 0; }
 .mr-villa .prop-name {
   font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-weight: 400;
   font-size: 20px; letter-spacing: .02em; color: var(--charcoal);
-  line-height: 1.15; flex: 1; min-width: 0;
+  line-height: 1.15; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .mr-villa .prop-amenities { display: flex; gap: 14px; flex-wrap: wrap; }
 .mr-villa .prop-amenity {
@@ -168,21 +172,59 @@
   font-family: var(--font-inter, Inter), sans-serif; font-size: 12px; font-weight: 400; color: var(--charcoal-light);
 }
 .mr-villa .prop-amenity svg { width: 12px; height: 12px; stroke: var(--ocean); fill: none; stroke-width: 1.8; flex-shrink: 0; }
+/* Price block — tiny FROM, the rate in bold serif, USD / night;
+   thin divider line on its left. Same as Mexican Reserve. */
 .mr-villa .prop-price {
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px;
-  font-weight: 400; color: var(--charcoal-light);
-  white-space: nowrap; flex-shrink: 0; text-align: right;
+  display: flex; flex-direction: column; align-items: flex-start;
+  flex-shrink: 0; white-space: nowrap;
+  border-left: 1px solid #E7D9C9; padding-left: 14px; margin-right: 8px;
+}
+.mr-villa .prop-price-from {
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 10px; font-weight: 500;
+  letter-spacing: .1em; text-transform: uppercase; color: #8A8E94; line-height: 1.2;
 }
 .mr-villa .prop-price strong {
-  font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 17px; font-weight: 500;
-  color: var(--charcoal); letter-spacing: .01em;
+  font-family: var(--font-cormorant-price), var(--font-cormorant, 'Cormorant Garamond'), serif;
+  font-size: 20px; font-weight: 600; letter-spacing: -.01em; line-height: .95;
+  color: var(--price-on-light); margin: 1px 0;
 }
-.mr-villa .prop-price span { font-size: 12px; letter-spacing: .04em; }
+.mr-villa .prop-price-per {
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 400;
+  letter-spacing: .02em; color: #8A8E94; line-height: 1.25;
+}
+.mr-villa .prop-price--inquire strong {
+  font-family: var(--font-cormorant-price), var(--font-cormorant, 'Cormorant Garamond'), serif;
+  font-style: normal; font-weight: 600; letter-spacing: -.01em;
+}
+/* Narrow cards tighten themselves so names stay on one line. */
+.mr-villa .prop-card { container-type: inline-size; }
+@container (max-width: 345px) {
+  .mr-villa .prop-body { padding-left: 16px; padding-right: 16px; }
+  .mr-villa .prop-head { gap: 10px; }
+  .mr-villa .prop-name { font-size: 18.5px; letter-spacing: .01em; }
+  .mr-villa .prop-price strong { font-size: 18.5px; }
+  .mr-villa .prop-price { padding-left: 10px; margin-right: 2px; }
+}
+@container (max-width: 295px) {
+  .mr-villa .prop-body { padding-left: 14px; padding-right: 14px; }
+  .mr-villa .prop-head { flex-direction: column; align-items: flex-start; gap: 6px; min-height: 0; }
+  .mr-villa .prop-head-text { width: 100%; }
+  .mr-villa .prop-name { font-size: 17px; letter-spacing: 0; }
+  .mr-villa .prop-price { flex-direction: row; align-items: baseline; gap: 5px; border-left: 0; padding-left: 0; margin-right: 0; }
+  .mr-villa .prop-price strong { font-size: 17px; margin: 0; }
+  .mr-villa .prop-amenities { gap: 10px; }
+}
+/* Prices: full-height ("lining") numbers instead of the serif's default
+   book-style ones — same as Mexican Reserve. Only the digits change. */
+.mr-villa .prop-price, .mr-villa .iq-amount, .mr-villa .iq-nights-est, .mr-villa .mobile-cta-amount,
+.mr-villa .rates-table, .mr-villa .rate-tier {
+  font-variant-numeric: lining-nums;
+}
 .mr-villa .g-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 20px; border-bottom: 1px solid var(--sand); }
 .mr-villa .g-row:last-of-type { border-bottom: none; }
 .mr-villa .g-info { display: flex; flex-direction: column; gap: 3px; text-align: left; }
 .mr-villa .g-type { font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--charcoal); }
-.mr-villa .g-age { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .08em; text-transform: uppercase; color: var(--charcoal-light); }
+.mr-villa .g-age { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--charcoal-light); }
 .mr-villa .g-counter { display: flex; align-items: center; gap: 16px; }
 .mr-villa .ctr-btn {
   width: 28px; height: 28px; border-radius: 50%;
@@ -199,7 +241,7 @@
 .mr-villa .g-done-row { padding: 10px 20px; background: var(--cream); display: flex; align-items: center; justify-content: space-between; }
 .mr-villa .g-clear-btn,
 .mr-villa .g-done-btn {
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 400;
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 500;
   letter-spacing: .14em; text-transform: uppercase; background: none; border: none;
   cursor: pointer; padding: 4px 0; user-select: none;
 }
@@ -209,7 +251,7 @@
 .mr-villa .g-done-btn:hover { color: var(--gold); border-color: var(--gold); }
 @media (max-width: 720px) {
 .mr-villa .prop-name { font-size: 17px; }
-.mr-villa .prop-price strong { font-size: 15px; }
+.mr-villa .prop-price strong { font-size: 17px; }
 }
 .mr-villa .breadcrumb { padding: 116px 64px 0; display: flex; align-items: center; gap: 7px; }
 .mr-villa .breadcrumb a,
@@ -226,7 +268,7 @@
 }
 .mr-villa .anchor-nav.visible { opacity: 1; pointer-events: auto; }
 .mr-villa .an-link {
-  font-size: 11px; font-weight: 400; letter-spacing: .13em; text-transform: uppercase;
+  font-size: 11px; font-weight: 500; letter-spacing: .13em; text-transform: uppercase;
   color: var(--charcoal-light); text-decoration: none; padding: 13px 18px 11px;
   border-bottom: 2px solid transparent; transition: color .2s, border-color .2s; white-space: nowrap;
 }
@@ -250,7 +292,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .gallery-btns { position: absolute; bottom: 12px; right: 76px; display: flex; gap: 8px; z-index: 10; }
 .mr-villa .gallery-pills { position: absolute; bottom: 12px; left: 76px; display: flex; gap: 6px; z-index: 10; flex-wrap: wrap; }
 .mr-villa .gallery-pill {
-  font-size: 10.5px; font-weight: 400; letter-spacing: .15em; text-transform: uppercase;
+  font-size: 10.5px; font-weight: 500; letter-spacing: .15em; text-transform: uppercase;
   color: var(--deep-ocean); background: rgba(255,255,255,.88); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
   padding: 5px 13px; border-radius: 2px; border: 1px solid rgba(255,255,255,.6);
 }
@@ -298,7 +340,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .lb-next { right: 18px; }
 }
 .mr-villa .prop-header { padding: 0 0 4px; }
-.mr-villa .prop-community-row { display: flex; align-items: center; row-gap: 6px; margin-bottom: 12px; flex-wrap: wrap; font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 400; letter-spacing: .13em; text-transform: uppercase; }
+.mr-villa .prop-community-row { display: flex; align-items: center; row-gap: 6px; margin-bottom: 12px; flex-wrap: wrap; font-family: var(--font-inter, Inter), sans-serif; font-size: 11px; font-weight: 500; letter-spacing: .13em; text-transform: uppercase; }
 .mr-villa .prop-comm-name { display: flex; align-items: center; gap: 5px; color: var(--gold); }
 .mr-villa .prop-comm-name svg { width: 10px; height: 10px; stroke: var(--gold); fill: none; stroke-width: 2; flex-shrink: 0; }
 .mr-villa .prop-comm-sep { margin: 0 12px; color: var(--sand-dark); }
@@ -321,7 +363,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .detail-right { min-width: 0; }
 .mr-villa .detail-section { padding-bottom: 36px; margin-bottom: 36px; border-bottom: 1px solid var(--sand); scroll-margin-top: 164px; }
 .mr-villa .detail-section:last-child { border-bottom: none; margin-bottom: 0; }
-.mr-villa .sec-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .30em; text-transform: uppercase; color: var(--ocean); margin-bottom: 6px; display: block; }
+.mr-villa .sec-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .30em; text-transform: uppercase; color: var(--ocean); margin-bottom: 6px; display: block; }
 .mr-villa .sec-title { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-weight: 400; font-size: 24px; letter-spacing: .02em; color: var(--deep-ocean); margin-bottom: 16px; line-height: 1.15; }
 .mr-villa .sec-body { font-family: var(--font-inter, Inter), sans-serif; font-size: 15px; font-weight: 400; line-height: 1.88; color: var(--charcoal-light); }
 .mr-villa .sec-body p + p { margin-top: 12px; }
@@ -336,13 +378,13 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 
 /* Villa description: justified text (hyphenation keeps word gaps even on narrow screens) */
 .mr-villa .desc-body .sec-body p { text-align: justify; text-justify: inter-word; hyphens: auto; -webkit-hyphens: auto; }
-.mr-villa .expand-btn { background: none; border: none; cursor: pointer; padding: 0; margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-inter, Inter), sans-serif; font-size: 12px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-ocean); border-bottom: 1px solid currentColor; padding-bottom: 2px; transition: color .2s, border-color .2s; }
+.mr-villa .expand-btn { background: none; border: none; cursor: pointer; padding: 0; margin-top: 14px; display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-inter, Inter), sans-serif; font-size: 12px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--deep-ocean); border-bottom: 1px solid currentColor; padding-bottom: 2px; transition: color .2s, border-color .2s; }
 .mr-villa .expand-btn:hover { color: var(--gold); }
 .mr-villa .expand-btn svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 2; transition: transform .3s; }
 .mr-villa .expand-btn.open svg { transform: rotate(180deg); }
 .mr-villa .facts-grid { display: grid; grid-template-columns: repeat(3,1fr); gap: 12px; }
 .mr-villa .fact-card { background: var(--white); border: 1px solid var(--sand); border-radius: 2px; padding: 18px 16px; display: flex; flex-direction: column; gap: 8px; }
-.mr-villa .fact-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .16em; text-transform: uppercase; color: var(--charcoal-light); }
+.mr-villa .fact-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--charcoal-light); }
 .mr-villa .fact-value { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-weight: 400; font-size: 17px; color: var(--deep-ocean); line-height: 1.2; }
 .mr-villa .fact-sub { font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; font-weight: 400; color: var(--charcoal-light); line-height: 1.45; }
 .mr-villa .bedroom-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 10px; }
@@ -375,7 +417,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .service-desc { font-family: var(--font-inter, Inter), sans-serif; font-size: 13px; font-weight: 400; color: var(--charcoal-light); line-height: 1.5; }
 .mr-villa .rates-table-wrap { background: var(--white); border: 1px solid var(--sand); border-radius: 2px; overflow: hidden; }
 .mr-villa .rates-table { width: 100%; border-collapse: collapse; }
-.mr-villa .rates-table th { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .16em; text-transform: uppercase; color: var(--charcoal-light); text-align: left; padding: 10px 14px; background: var(--sand); border-bottom: 1px solid var(--sand-dark); }
+.mr-villa .rates-table th { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; color: var(--charcoal-light); text-align: left; padding: 10px 14px; background: var(--sand); border-bottom: 1px solid var(--sand-dark); }
 .mr-villa .rates-table td { font-family: var(--font-inter, Inter), sans-serif; font-size: 14px; font-weight: 400; color: var(--charcoal); padding: 12px 14px; border-bottom: 1px solid var(--sand); }
 .mr-villa .rates-table tr:last-child td { border-bottom: none; }
 .mr-villa .rates-table td:nth-child(2) { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 18px; color: var(--gold); font-weight: 400; }
@@ -429,7 +471,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .iq-deal-validity { display: block; font-family: var(--font-inter, Inter), sans-serif; font-size: 12px; font-weight: 400; color: rgba(255,255,255,.85); margin-top: 3px; }
 .mr-villa .iq-deal + .iq-head { border-radius: 0; }
 .mr-villa .iq-head { background: var(--deep-ocean); padding: 22px 26px; border-radius: 4px 4px 0 0; }
-.mr-villa .iq-from { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase; color: rgba(239,246,251,.75); margin-bottom: 4px; }
+.mr-villa .iq-from { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: rgba(239,246,251,.75); margin-bottom: 4px; }
 .mr-villa .iq-price { display: flex; align-items: baseline; gap: 5px; }
 .mr-villa .iq-amount { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 38px; font-weight: 300; color: var(--gold); line-height: 1; }
 .mr-villa .iq-per { font-family: var(--font-inter, Inter), sans-serif; font-size: 13px; font-weight: 400; color: rgba(239,246,251,.75); }
@@ -437,7 +479,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .iq-body { padding: 22px 26px; }
 .mr-villa .iq-nights-est { font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; font-weight: 400; color: var(--gold); letter-spacing: .04em; margin-bottom: 10px; padding: 7px 10px; background: rgba(200,148,58,.07); border-radius: 2px; }
 .mr-villa .iq-field { margin-bottom: 12px; position: relative; }
-.mr-villa .iq-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase; color: var(--charcoal-light); display: block; margin-bottom: 6px; }
+.mr-villa .iq-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--charcoal-light); display: block; margin-bottom: 6px; }
 .mr-villa .iq-dd-trigger {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
   border: 1px solid var(--sand-dark); border-radius: 2px; padding: 10px 12px;
@@ -479,10 +521,10 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .iq-date-panel .dp-month-tile { flex: 1; min-width: 0; height: auto; padding: 9px 4px; font-size: 12.5px; line-height: 1.35; border-width: 1.5px; }
 .mr-villa .iq-guest-panel { right: 0; width: 280px; padding: 0; }
 .mr-villa .iq-divider { height: 1px; background: var(--sand); margin: 16px 0; }
-.mr-villa .iq-wa { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; padding: 15px; background: var(--gold); color: #fff; border: none; border-radius: 2px; cursor: pointer; text-decoration: none; font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 400; letter-spacing: .15em; text-transform: uppercase; transition: background .2s, transform .15s; }
+.mr-villa .iq-wa { display: flex; align-items: center; justify-content: center; gap: 9px; width: 100%; padding: 15px; background: var(--gold); color: #fff; border: none; border-radius: 2px; cursor: pointer; text-decoration: none; font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 500; letter-spacing: .15em; text-transform: uppercase; transition: background .2s, transform .15s; }
 .mr-villa .iq-wa:hover { background: var(--gold-light); transform: translateY(-1px); }
 .mr-villa .iq-wa svg { width: 17px; height: 17px; fill: #fff; flex-shrink: 0; }
-.mr-villa .iq-email { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px; background: none; color: var(--deep-ocean); border: 1px solid var(--deep-ocean); border-radius: 2px; cursor: pointer; text-decoration: none; font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 400; letter-spacing: .13em; text-transform: uppercase; margin-top: 8px; transition: background .2s, color .2s; }
+.mr-villa .iq-email { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 12px; background: none; color: var(--deep-ocean); border: 1px solid var(--deep-ocean); border-radius: 2px; cursor: pointer; text-decoration: none; font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 500; letter-spacing: .13em; text-transform: uppercase; margin-top: 8px; transition: background .2s, color .2s; }
 .mr-villa .iq-email:hover { background: var(--deep-ocean); color: #fff; }
 .mr-villa .iq-email svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.8; }
 .mr-villa .iq-disclaimer { text-align: center; margin-top: 12px; font-family: var(--font-inter, Inter), sans-serif; font-size: 12px; font-weight: 400; color: var(--charcoal-light); line-height: 1.55; }
@@ -503,15 +545,15 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
   align-items: center; justify-content: space-between; gap: 14px;
 }
 .mr-villa .mobile-cta-price { display: flex; flex-direction: column; }
-.mr-villa .mobile-cta-from { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase; color: var(--charcoal-light); }
+.mr-villa .mobile-cta-from { font-family: var(--font-inter, Inter), sans-serif; font-size: 10.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase; color: var(--charcoal-light); }
 .mr-villa .mobile-cta-amount { display: flex; align-items: baseline; gap: 5px; }
-.mr-villa .mobile-cta-amount strong { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 26px; font-weight: 400; color: var(--deep-ocean); line-height: 1; }
+.mr-villa .mobile-cta-amount strong { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 26px; font-weight: 400; color: var(--price-on-light); line-height: 1; }
 .mr-villa .mobile-cta-amount span { font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; font-weight: 400; color: var(--charcoal-light); }
 .mr-villa .mobile-cta-btn {
   flex: 1; display: flex; align-items: center; justify-content: center;
   padding: 14px 20px; background: var(--gold); color: var(--white);
   border-radius: 2px; text-decoration: none; cursor: pointer; border: none;
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase;
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase;
   transition: background .2s;
 }
 .mr-villa .mobile-cta-btn:hover { background: var(--gold-light); }
@@ -523,7 +565,7 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .bottom-cta-btns { display: flex; gap: 10px; flex-shrink: 0; }
 .mr-villa .bottom-cta-btn {
   display: inline-flex; align-items: center; gap: 8px;
-  font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 400; letter-spacing: .14em; text-transform: uppercase;
+  font-family: var(--font-inter, Inter), sans-serif; font-size: 11.5px; font-weight: 500; letter-spacing: .14em; text-transform: uppercase;
   padding: 13px 26px; border-radius: 2px; text-decoration: none;
   transition: background .22s, color .22s, border-color .22s; white-space: nowrap;
 }
