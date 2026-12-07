@@ -12,7 +12,7 @@ export type PropertyType = "villa" | "estate";
 export const VEHICLES = [
   { key: "suburban", name: "Suburban", seats: 6, mxn: 2800 },
   { key: "sprinter", name: "Sprinter", seats: 11, mxn: 3800 },
-  { key: "xlvan", name: "XL Van", seats: 18, mxn: 4800 },
+  { key: "xlvan", name: "XL Van", seats: 18, mxn: 5600 },
 ] as const;
 export type VehicleKey = (typeof VEHICLES)[number]["key"];
 
