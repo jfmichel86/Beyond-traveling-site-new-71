@@ -22,6 +22,10 @@ import {
   addDays,
   RESERVATION_LABELS,
   CELEBRATION_EXTRAS,
+  normalizeAnswers,
+  pickText,
+  celebrationTitle,
+  slotTime,
 } from "@/lib/arrival";
 
 export type ServiceStatus = "pending" | "requested" | "confirmed" | "unavailable";
@@ -147,14 +151,14 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
   }
 
   // Lunch / dinner prepared by the cook
-  for (const m of a.meals) {
+  for (const m of normalizeAnswers(a).meals) {
     for (const meal of ["lunch", "dinner"] as const) {
       const x = m[meal];
       if (!x.on) continue;
       add({
         key: `${meal}-${m.date}`,
         name: meal === "lunch" ? t("Lunch at the villa", "Comida en la villa") : t("Dinner at the villa", "Cena en la villa"),
-        detail: x.dishes.length ? x.dishes.join(", ") : t("Dishes to be decided", "Platillos por definir"),
+        detail: x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir"),
         when: `${d(m.date)} · ${x.time}`,
         sortDate: m.date,
         cost: MEAL_PREP.mxn,
@@ -183,7 +187,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
     const prep = x.prepare.map((p) => { const e = CELEBRATION_EXTRAS.find((y) => y.key === p); return e ? (ES ? e.es : e.en) : p; }).join(", ");
     add({
       key: `cel-${x.id}`,
-      name: `${t("Celebration", "Celebración")}: ${x.occasion || t("to be decided", "por definir")}`,
+      name: `${t("Celebration", "Celebración")}: ${celebrationTitle(x, ES) || t("to be decided", "por definir")}`,
       detail: [prep, x.notes].filter(Boolean).join(" · ") || "—",
       when: d(x.date),
       sortDate: x.date,
@@ -201,7 +205,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       key: `act-${x.id}`,
       name: x.option || label,
       detail: [x.option ? label : "", x.people ? `${x.people} ${t("people", "personas")}` : "", x.notes].filter(Boolean).join(" · ") || "—",
-      when: x.flexible ? t("Any day", "Cualquier día") : slots.map((sl) => `${d(sl.date)}${sl.time ? ` ${sl.time}` : ""}`).join(t(" or ", " o ")) || t("To be confirmed", "Por confirmar"),
+      when: x.flexible ? t("Any day", "Cualquier día") : slots.map((sl) => `${d(sl.date)}${sl.time ? ` ${slotTime(sl.time, ES)}` : ""}`).join(t(" or ", " o ")) || t("To be confirmed", "Por confirmar"),
       sortDate: slots[0]?.date || r.checkIn,
       cost: null,
       charge: x.activity !== "Dinner reservation", // dinners are paid at the restaurant

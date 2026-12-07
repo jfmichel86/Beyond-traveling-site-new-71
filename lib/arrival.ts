@@ -1,3 +1,4 @@
+import { MENU_ES } from "@/lib/villaDiningMenu";
 // ─────────────────────────────────────────────────────────────
 // Arrival form — shared types, prices and rules.
 // Every price the guest sees lives here, so the form, the website and the
@@ -92,16 +93,68 @@ export type Flight = {
   boosters: number;
 };
 
+/** A dish chosen for a meal. adults/children are only filled in when 2+ dishes of the same
+ *  kind are chosen (0 and 0 = everyone eats it). Used to calculate ingredients. */
+export type DishPick = { dish: string; adults: number; children: number };
+
 export type MealDay = {
   date: string;
-  breakfast: { on: boolean; time: string; savory: string; sweet: string };
-  lunch: { on: boolean; time: string; dishes: string[] };
-  dinner: { on: boolean; time: string; dishes: string[] };
+  breakfast: { on: boolean; time: string; savory: DishPick[]; sweet: DishPick[] };
+  lunch: { on: boolean; time: string; dishes: DishPick[] };
+  dinner: { on: boolean; time: string; dishes: DishPick[] };
 };
+
+/** Most different dishes the cook can prepare per kind (one cook, limited kitchen equipment). */
+export const MAX_DISHES = 2;
+
+/** Older saved answers stored dishes as plain names ("" / string / string[]). */
+export function toPicks(v: unknown): DishPick[] {
+  const list = Array.isArray(v) ? v : v ? [v] : [];
+  const out: DishPick[] = [];
+  for (const x of list) {
+    if (typeof x === "string") {
+      if (x.trim()) out.push({ dish: x, adults: 0, children: 0 });
+    } else if (x && typeof x === "object" && typeof (x as DishPick).dish === "string") {
+      const p = x as DishPick;
+      out.push({ dish: p.dish, adults: Math.max(0, Number(p.adults) || 0), children: Math.max(0, Number(p.children) || 0) });
+    }
+  }
+  return out;
+}
+
+/** Brings any saved version of the answers' meals to the current shape. */
+export function normalizeAnswers<T extends { meals?: unknown } | null | undefined>(a: T): T {
+  if (!a || !Array.isArray(a.meals)) return a;
+  const meals = (a.meals as Record<string, Record<string, unknown>>[]).map((m) => ({
+    ...m,
+    breakfast: { ...m.breakfast, savory: toPicks(m.breakfast?.savory), sweet: toPicks(m.breakfast?.sweet) },
+    lunch: { ...m.lunch, dishes: toPicks(m.lunch?.dishes) },
+    dinner: { ...m.dinner, dishes: toPicks(m.dinner?.dishes) },
+  }));
+  return { ...a, meals };
+}
+
+/** "Huevos Rancheros (3 adults, 1 child)" — the counts only when the guest gave them. */
+export function pickText(p: DishPick, es = false): string {
+  const parts: string[] = [];
+  if (p.adults) parts.push(`${p.adults} ${es ? (p.adults === 1 ? "adulto" : "adultos") : p.adults === 1 ? "adult" : "adults"}`);
+  if (p.children) parts.push(`${p.children} ${es ? (p.children === 1 ? "niño" : "niños") : p.children === 1 ? "child" : "children"}`);
+  const name = es ? MENU_ES[p.dish]?.t || p.dish : p.dish;
+  return parts.length ? `${name} (${parts.join(", ")})` : name;
+}
 
 export type DietNeed = { id: string; who: string; tags: string[]; notes: string };
 export type GolfCart = { id: string; size: CartSize; qty: number; from: string; to: string };
-export type Celebration = { id: string; date: string; occasion: string; prepare: string[]; notes: string };
+export type Celebration = {
+  id: string;
+  date: string;
+  /** One of CELEBRATION_KINDS (birthday, anniversary…); older answers don't have it */
+  kind?: string;
+  /** Who / what, e.g. "Kristen's 50th" */
+  occasion: string;
+  prepare: string[];
+  notes: string;
+};
 export type ActivitySlot = { date: string; time: string };
 export type ActivityRequest = {
   id: string;
@@ -169,6 +222,32 @@ export const DIET_TAGS = [
   { key: "pescatarian", en: "Pescatarian", es: "Pescetariano" },
   { key: "no-pork", en: "No pork", es: "Sin cerdo" },
 ];
+
+export const CELEBRATION_KINDS = [
+  { key: "birthday", en: "Birthday", es: "Cumpleaños" },
+  { key: "anniversary", en: "Anniversary", es: "Aniversario" },
+  { key: "honeymoon", en: "Honeymoon", es: "Luna de miel" },
+  { key: "proposal", en: "Proposal", es: "Propuesta de matrimonio" },
+  { key: "other", en: "Other", es: "Otra" },
+];
+
+/** "Birthday – Kristen's 50th" (kind and/or occasion, whichever the guest gave) */
+export function celebrationTitle(x: Celebration, es = false): string {
+  const k = CELEBRATION_KINDS.find((y) => y.key === x.kind);
+  const kind = k && k.key !== "other" ? (es ? k.es : k.en) : "";
+  return [kind, x.occasion.trim()].filter(Boolean).join(" – ");
+}
+
+/** Activity times of day (stored in English in a slot's time) */
+export const TIMES_OF_DAY = [
+  { key: "Morning", en: "Morning", es: "Mañana" },
+  { key: "Afternoon", en: "Afternoon", es: "Tarde" },
+  { key: "Evening", en: "Evening", es: "Noche" },
+];
+export const slotTime = (time: string, es = false) => {
+  const k = TIMES_OF_DAY.find((y) => y.key === time);
+  return k ? (es ? k.es.toLowerCase() : k.en.toLowerCase()) : time;
+};
 
 export const CELEBRATION_EXTRAS = [
   { key: "cake", en: "Cake", es: "Pastel" },
@@ -326,7 +405,7 @@ export function blankAnswers(r: Reservation): ArrivalAnswers {
     diet: [],
     meals: allDays.map((date) => ({
       date,
-      breakfast: { on: breakfastDays.includes(date), time: "9:00 am", savory: "", sweet: "" },
+      breakfast: { on: breakfastDays.includes(date), time: "9:00 am", savory: [], sweet: [] },
       lunch: { on: false, time: "2:00 pm", dishes: [] },
       dinner: { on: false, time: "7:30 pm", dishes: [] },
     })),
@@ -438,12 +517,13 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     a.diet.map((x) => `${x.who || "?"}: ${[...x.tags.map((tg) => { const k = DIET_TAGS.find((y) => y.key === tg); return k ? (es ? k.es : k.en) : tg; }), x.notes].filter(Boolean).join(", ")}`)
   );
   const mealLines: string[] = [];
-  for (const m of a.meals) {
+  const picks = (list: DishPick[]) => list.map((p) => pickText(p, es)).join(", ");
+  for (const m of normalizeAnswers(a).meals) {
     const parts: string[] = [];
     if (m.breakfast.on)
-      parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory ? ` – ${t("savory", "salado")}: ${m.breakfast.savory}` : ""}${m.breakfast.sweet ? ` – ${t("sweet", "dulce")}: ${m.breakfast.sweet}` : ""}`);
-    if (m.lunch.on) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${m.lunch.dishes.join(", ")}` : ""}`);
-    if (m.dinner.on) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${m.dinner.dishes.join(", ")}` : ""}`);
+      parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}`);
+    if (m.lunch.on) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : ""}`);
+    if (m.dinner.on) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : ""}`);
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }
   add(t("Meals", "Comidas"), mealLines);
@@ -458,7 +538,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     t("Celebrations", "Celebraciones"),
     a.celebrations.map(
       (x) =>
-        `${d(x.date)} · ${x.occasion}${
+        `${d(x.date)} · ${celebrationTitle(x, es) || t("Celebration", "Celebración")}${
           x.prepare.length ? ` · ${t("prepare", "preparar")}: ${x.prepare.map((p) => { const k = CELEBRATION_EXTRAS.find((e) => e.key === p); return k ? (es ? k.es : k.en) : p; }).join(", ")}` : ""
         }${x.notes ? ` · ${x.notes}` : ""}`
     )
@@ -468,7 +548,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     a.activities.map((x) => {
       const when = x.flexible
         ? t("any day", "cualquier día")
-        : x.slots.filter((sl) => sl.date).map((sl) => `${d(sl.date)}${sl.time ? ` ${sl.time}` : ""}`).join(t(" or ", " o ")) || t("dates to confirm", "fechas por confirmar");
+        : x.slots.filter((sl) => sl.date).map((sl) => `${d(sl.date)}${sl.time ? ` ${slotTime(sl.time, es)}` : ""}`).join(t(" or ", " o ")) || t("dates to confirm", "fechas por confirmar");
       const act = RESERVATION_LABELS[x.activity] ? (es ? RESERVATION_LABELS[x.activity].es : RESERVATION_LABELS[x.activity].en) : x.activity;
       return `${x.option || act}${x.option ? ` (${act})` : ""} · ${when}${x.people ? ` · ${x.people} ${t("people", "personas")}` : ""}${x.notes ? ` · ${x.notes}` : ""}`;
     })

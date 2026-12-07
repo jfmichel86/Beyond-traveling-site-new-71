@@ -9,6 +9,7 @@
 
 import { SANITY_PROJECT_ID } from "@/lib/sanity";
 import type { ArrivalAnswers, Reservation } from "@/lib/arrival";
+import { normalizeAnswers } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 import type { GroceryList, SavedGroceryList } from "@/lib/groceryList";
 
@@ -67,11 +68,11 @@ type RawReservation = Omit<Reservation, "answers" | "draft"> & {
 
 function toReservation(raw: RawReservation): Reservation & { services: ConciergeService[] } {
   const { answersJson, draftJson, draftStep, draftUpdatedAt, ...rest } = raw;
-  const draftAnswers = parse<ArrivalAnswers>(draftJson);
+  const draftAnswers = normalizeAnswers(parse<ArrivalAnswers>(draftJson));
   return {
     ...rest,
     services: raw.services || [],
-    answers: parse<ArrivalAnswers>(answersJson),
+    answers: normalizeAnswers(parse<ArrivalAnswers>(answersJson)),
     draft: draftAnswers ? { answers: draftAnswers, step: draftStep ?? 0, updatedAt: draftUpdatedAt || "" } : null,
   };
 }
