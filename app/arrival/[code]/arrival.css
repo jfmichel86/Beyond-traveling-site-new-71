@@ -278,3 +278,19 @@
 .mr-villa .arr-rv-charge-n { font-weight: 500; color: var(--deep-ocean); }
 .mr-villa .arr-rv-amt { white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--deep-ocean); }
 .mr-villa .arr-rv-total { display: flex; justify-content: space-between; gap: 14px; margin: 6px 0 8px; padding-top: 12px; border-top: 2px solid var(--deep-ocean); font-weight: 600; font-size: 15px; color: var(--deep-ocean); font-variant-numeric: tabular-nums; }
+
+/* Airport transfers: rates before the question */
+.mr-villa .arr-vehicles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 18px 0 0; }
+.mr-villa .arr-vehicle { padding: 14px 14px 13px; border: 1px solid var(--sand); background: var(--white); font-family: var(--font-inter, Inter), sans-serif; }
+.mr-villa .arr-vehicle-name { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 21px; line-height: 1.1; color: var(--deep-ocean); }
+.mr-villa .arr-vehicle-seats { font-size: 12.5px; color: var(--charcoal-light); margin-top: 3px; }
+.mr-villa .arr-vehicle-price { font-size: 13.5px; font-weight: 500; color: var(--gold-text, #8F6A2E); margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--sand); font-variant-numeric: tabular-nums; }
+.mr-villa .arr-hint.arr-vehicles-note { margin: 8px 0 0; }
+.mr-villa .arr-question { font-family: var(--font-inter, Inter), sans-serif; font-size: 15px; font-weight: 500; color: var(--deep-ocean); margin: 26px 0 12px; }
+@media (max-width: 480px) {
+  .mr-villa .arr-vehicles { gap: 6px; }
+  .mr-villa .arr-vehicle { padding: 11px 10px; }
+  .mr-villa .arr-vehicle-name { font-size: 18px; }
+  .mr-villa .arr-vehicle-seats { font-size: 11.5px; }
+  .mr-villa .arr-vehicle-price { font-size: 12.5px; }
+}

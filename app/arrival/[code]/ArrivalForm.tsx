@@ -1403,13 +1403,21 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
       {step === 2 && (
         <section>
           <h1 className="arr-h1">{t("Airport transfers (to and from)", "Traslados desde y hacia el aeropuerto")}</h1>
-          <p className="arr-p">{t("Would you like private transportation to and from the airport?", "¿Quieres transporte privado desde y hacia el aeropuerto?")}</p>
+          <p className="arr-p">{t("Private transportation between the airport and your villa. Choose the vehicle for each flight in the next part.", "Transporte privado entre el aeropuerto y tu villa. Eliges el vehículo para cada vuelo más abajo.")}</p>
+          <div className="arr-vehicles">
+            {VEHICLES.map((v) => (
+              <div key={v.key} className="arr-vehicle">
+                <p className="arr-vehicle-name">{v.name}</p>
+                <p className="arr-vehicle-seats">{t(`Up to ${v.seats} guests`, `Hasta ${v.seats} personas`)}</p>
+                <p className="arr-vehicle-price">{mxn(v.mxn)}</p>
+              </div>
+            ))}
+          </div>
+          <p className="arr-hint arr-vehicles-note">{t("Prices are one way. Car seats and booster seats at no extra cost.", "Precios por trayecto. Sillas de auto y elevadores sin costo.")}</p>
+          <p className="arr-question">{t("Would you like private transportation to and from the airport?", "¿Quieres transporte privado desde y hacia el aeropuerto?")}</p>
           <YesNo value={a.transport} onChange={(v) => up((x) => ({ ...x, transport: v, arrivals: v === "yes" && !x.arrivals.length ? [newFlight(false)] : x.arrivals, departures: v === "yes" && !x.departures.length ? [newFlight(true)] : x.departures }))} yes={t("Yes, please", "Sí, por favor")} no={t("No, thanks", "No, gracias")} />
           {a.transport === "yes" && (
             <>
-              <p className="arr-hint mt-4">
-                {VEHICLES.map((v) => `${v.name} (${t("up to", "hasta")} ${v.seats}) ${mxn(v.mxn)}`).join(" · ")} · {t("one way", "por trayecto")}. {t("Car and booster seats at no extra cost.", "Sillas de auto y elevadores sin costo.")}
-              </p>
               {kidsAges.length > 0 && (
                 <p className="arr-note">
                   {t(
