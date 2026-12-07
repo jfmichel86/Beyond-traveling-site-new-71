@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { isEsPath } from "@/lib/locale";
 import {
-  GROCERY_EMAIL,
   GROCERY_WHATSAPP,
   UNIT_LABELS,
   type GroceryCategory,
@@ -105,10 +104,14 @@ export default function GroceryShop({
   const [s, setS] = useState<Saved>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [query, setQuery] = useState("");
-  const [sheet, setSheet] = useState(false);
+  // "shop" = the catalog; "cart" = review screen; "done" = sent confirmation
+  const [view, setView] = useState<"shop" | "cart" | "done">("shop");
+  const overlayRef = useRef<HTMLDivElement>(null);
+  // Review screen: which items have their note field open
+  const [noteOpen, setNoteOpen] = useState<Record<string, boolean>>({});
   const [today, setToday] = useState("");
   const [error, setError] = useState("");
-  const [sent, setSent] = useState<"" | "whatsapp" | "email" | "concierge">("");
+  const [sent, setSent] = useState<"" | "whatsapp" | "concierge">("");
   // Opened from the guest's arrival guide or a reminder: the list is saved on their reservation
   const [code, setCode] = useState("");
   const [saving, setSaving] = useState(false);
@@ -205,13 +208,35 @@ export default function GroceryShop({
     return () => document.removeEventListener("mousedown", onDown);
   }, [panel]);
 
-  // Lock page scroll behind the phone list sheet
+  // Lock page scroll behind the review / confirmation screens, and start them at the top
   useEffect(() => {
-    document.body.style.overflow = sheet ? "hidden" : "";
+    document.body.style.overflow = view !== "shop" ? "hidden" : "";
+    overlayRef.current?.scrollTo(0, 0);
     return () => {
       document.body.style.overflow = "";
     };
-  }, [sheet]);
+  }, [view]);
+
+  // Esc closes an open picker first, then the review screen
+  useEffect(() => {
+    if (view === "shop") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (panel) setPanel(null);
+      else setView("shop");
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [view, panel]);
+
+  const openCart = () => {
+    setPanel(null);
+    setView("cart");
+  };
+  const backToShop = () => {
+    setPanel(null);
+    setView("shop");
+  };
 
   const set = <K extends keyof Saved>(key: K, value: Saved[K]) => {
     setS((prev) => ({ ...prev, [key]: value }));
@@ -446,6 +471,7 @@ export default function GroceryShop({
       if (!res.ok) throw new Error();
       trackEvent("generate_lead", { lead_type: "grocery", method: "concierge" });
       setSent("concierge");
+      setView("done");
     } catch {
       setError(
         t(
@@ -456,14 +482,6 @@ export default function GroceryShop({
     } finally {
       setSaving(false);
     }
-  };
-
-  const sendEmail = () => {
-    if (!validate()) return;
-    const subject = `${t("Grocery list", "Lista de despensa")} – ${villaName} – ${s.name.trim()}`;
-    window.location.href = `mailto:${GROCERY_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(buildMessage())}`;
-    trackEvent("generate_lead", { lead_type: "grocery", method: "email" });
-    setSent("email");
   };
 
   const copyList = async () => {
@@ -523,17 +541,22 @@ export default function GroceryShop({
     );
   };
 
-  const listPanel = (inSheet = false) => (
+  const outlineClass =
+    "inline-flex min-h-11 w-full items-center justify-center border border-bt-navy/30 px-8 py-3.5 text-[11px] font-medium uppercase tracking-[0.14em] text-bt-navy transition hover:border-bt-navy hover:bg-bt-navy/[0.03] focus:outline-none focus:ring-2 focus:ring-bt-navy focus:ring-offset-2";
+
+  const itemsLabel = (n: number) =>
+    es ? `${n} ${n === 1 ? "artículo" : "artículos"}` : `${n} ${n === 1 ? "item" : "items"}`;
+  const estimateLabel = () =>
+    estimate > 0 ? `≈ $${Math.round(estimate).toLocaleString("en-US")} USD` : "";
+
+  /** Computer: a short summary beside the catalog; the full list lives on the review screen. */
+  const PEEK = 6;
+  const summaryPanel = () => (
     <div>
       <div className="flex items-baseline justify-between gap-4">
         <h2 className="font-serif text-[28px] font-light text-bt-navy">{t("Your List", "Tu Lista")}</h2>
-        {count > 0 && (
-          <button type="button" onClick={clearList} className="text-[12px] font-medium text-bt-navy/70 underline-offset-4 hover:underline">
-            {t("Clear", "Borrar")}
-          </button>
-        )}
+        {count > 0 && <span className="text-[12.5px] tabular-nums text-bt-charcoal/70">{itemsLabel(count)}</span>}
       </div>
-
       {count === 0 ? (
         <p className="mt-4 text-[14.5px] leading-[1.7] text-bt-charcoal/80">
           {t(
@@ -542,45 +565,129 @@ export default function GroceryShop({
           )}
         </p>
       ) : (
-        <ul className={`mt-4 divide-y divide-bt-navy/10 border-y border-bt-navy/10 ${inSheet ? "" : "max-h-[34vh] overflow-y-auto"}`}>
-          {chosen.map(({ item, n }) => (
-            <li key={item.id} className="flex items-start justify-between gap-3 py-2.5">
-              <div className="min-w-0 text-[14px] leading-snug text-bt-charcoal">
-                <span className="font-medium text-bt-navy tabular-nums">
-                  {fmtQty(n)} {unitLabel(item, n)}
-                </span>{" "}
-                · {itemName(item)}
-                {s.notes[item.id]?.trim() && (
-                  <span className="block truncate text-[12.5px] italic text-bt-charcoal/70">{s.notes[item.id]}</span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => setQty(item.id, 0)}
-                aria-label={t(`Remove ${itemName(item)}`, `Quitar ${itemName(item)}`)}
-                className="shrink-0 px-1 text-[18px] leading-none text-bt-navy/50 hover:text-bt-navy"
-              >
-                ×
-              </button>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="mt-4 divide-y divide-bt-navy/10 border-y border-bt-navy/10">
+            {chosen.slice(0, PEEK).map(({ item, n }) => (
+              <li key={item.id} className="flex items-baseline justify-between gap-3 py-2 text-[13.5px] leading-snug">
+                <span className="min-w-0 truncate text-bt-charcoal">{itemName(item)}</span>
+                <span className="shrink-0 tabular-nums text-bt-navy/70">{fmtQty(n)}</span>
+              </li>
+            ))}
+          </ul>
+          {count > PEEK && (
+            <p className="mt-2 text-[12.5px] text-bt-charcoal/70">
+              {t(`+ ${count - PEEK} more`, `+ ${count - PEEK} más`)}
+            </p>
+          )}
+        </>
       )}
-
       {estimate > 0 && (
         <p className="mt-3 text-[13px] text-bt-charcoal/75">
-          {t("Approximate groceries", "Despensa aproximada")}: ≈ ${Math.round(estimate).toLocaleString("en-US")} USD
+          {t("Approximate groceries", "Despensa aproximada")}: {estimateLabel()}
         </p>
       )}
+      <button type="button" onClick={openCart} className={`${submitClass} mt-6`}>
+        {count > 0 ? t("Review & Send", "Revisar y Enviar") : t("Send a request", "Enviar una solicitud")}
+      </button>
+      {sent === "concierge" && (
+        <p className="mt-3 text-center text-[12.5px] font-medium text-bt-gold-text">
+          {t("Sent to your concierge ✓", "Enviada a tu concierge ✓")}
+        </p>
+      )}
+    </div>
+  );
 
+  /** Review screen: every item, grouped by category, with quantity, note and remove. */
+  const cartList = () => {
+    if (count === 0) {
+      return (
+        <div className="border-y border-bt-navy/10 py-12 text-center">
+          <p className="font-serif text-[24px] font-light text-bt-navy">{t("Your list is empty", "Tu lista está vacía")}</p>
+          <p className="mx-auto mt-2 max-w-[420px] text-[14.5px] leading-[1.7] text-bt-charcoal/80">
+            {t(
+              "Go back and tap “Add” next to anything you’d like waiting at the villa, or tell us below what you need.",
+              "Regresa y toca “Agregar” junto a lo que quieras encontrar en la villa, o escríbenos abajo lo que necesitas."
+            )}
+          </p>
+          <button type="button" onClick={backToShop} className={`${outlineClass} mx-auto mt-6 max-w-[280px]`}>
+            {t("Browse groceries", "Ver la despensa")}
+          </button>
+        </div>
+      );
+    }
+    const groups: { cat: GroceryCategory; rows: typeof chosen }[] = [];
+    for (const c of chosen) {
+      const last = groups[groups.length - 1];
+      if (last && last.cat.id === c.cat.id) last.rows.push(c);
+      else groups.push({ cat: c.cat, rows: [c] });
+    }
+    return (
+      <div className="space-y-8">
+        {groups.map(({ cat, rows }) => (
+          <div key={cat.id}>
+            <p className="text-[11px] font-medium uppercase tracking-[0.16em] text-bt-gold-text">
+              {es ? cat.titleEs || cat.title : cat.title}
+            </p>
+            <ul className="mt-2 grid border-t border-bt-navy/10 md:grid-cols-2 md:gap-x-10 lg:grid-cols-1 xl:grid-cols-2">
+              {rows.map(({ item, n }) => (
+                <li key={item.id} className="border-b border-bt-navy/10 py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[14.5px] leading-snug text-bt-navy">{itemName(item)}</p>
+                      <p className="text-[12px] text-bt-charcoal/70">
+                        {fmtQty(n)} {unitLabel(item, n)}
+                        {item.price ? ` · ≈ $${Math.round(item.price * n)} USD` : ""}
+                      </p>
+                    </div>
+                    {stepper(item)}
+                    <button
+                      type="button"
+                      onClick={() => setQty(item.id, 0)}
+                      aria-label={t(`Remove ${itemName(item)}`, `Quitar ${itemName(item)}`)}
+                      className="flex h-10 w-10 shrink-0 items-center justify-center text-[22px] leading-none text-bt-navy/50 transition hover:text-bt-navy"
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {noteOpen[item.id] || s.notes[item.id] ? (
+                    <input
+                      type="text"
+                      value={s.notes[item.id] || ""}
+                      onChange={(e) => setNote(item.id, e.target.value)}
+                      autoFocus={!s.notes[item.id]}
+                      placeholder={t("Brand or note", "Marca o nota")}
+                      aria-label={t(`Brand or note for ${itemName(item)}`, `Marca o nota para ${itemName(item)}`)}
+                      className="mt-1.5 w-full border-0 border-b border-dashed border-bt-navy/20 bg-transparent px-0 py-1 text-[13px] text-bt-navy outline-none placeholder:text-bt-navy/55 focus:border-bt-navy"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setNoteOpen((o) => ({ ...o, [item.id]: true }))}
+                      className="mt-0.5 text-[12px] font-medium text-bt-navy/60 underline-offset-4 hover:text-bt-navy hover:underline"
+                    >
+                      + {t("Add brand or note", "Agregar marca o nota")}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
+  /** Review screen, right column: the guest's details and the send buttons. */
+  const detailsPanel = () => (
+    <div>
       {/* Details — same fields and pickers as the villa pages' inquiry card */}
-      <div className="mr-villa gro-details mt-8">
+      <div className="mr-villa gro-details">
         <p className="gro-section-label">{t("Your Details", "Tus Datos")}</p>
 
         <div className="iq-field">
-          <label htmlFor={`g-name${inSheet ? "-m" : ""}`} className="iq-label">{t("Name", "Nombre")}</label>
+          <label htmlFor={`g-name`} className="iq-label">{t("Name", "Nombre")}</label>
           <input
-            id={`g-name${inSheet ? "-m" : ""}`}
+            id={`g-name`}
             type="text"
             autoComplete="name"
             value={s.name}
@@ -702,12 +809,12 @@ export default function GroceryShop({
         </div>
 
         <div className="iq-field">
-          <label htmlFor={`g-allergies${inSheet ? "-m" : ""}`} className="iq-label">
+          <label htmlFor={`g-allergies`} className="iq-label">
             {t("Allergies or dietary needs", "Alergias o dieta especial")}
             <span className="gro-optional">{t("optional", "opcional")}</span>
           </label>
           <input
-            id={`g-allergies${inSheet ? "-m" : ""}`}
+            id={`g-allergies`}
             type="text"
             value={s.allergies}
             onChange={(e) => set("allergies", e.target.value)}
@@ -717,12 +824,12 @@ export default function GroceryShop({
         </div>
 
         <div className="iq-field">
-          <label htmlFor={`g-requests${inSheet ? "-m" : ""}`} className="iq-label">
+          <label htmlFor={`g-requests`} className="iq-label">
             {t("Anything not on the list?", "¿Algo que no está en la lista?")}
             <span className="gro-optional">{t("optional", "opcional")}</span>
           </label>
           <textarea
-            id={`g-requests${inSheet ? "-m" : ""}`}
+            id={`g-requests`}
             rows={3}
             value={s.requests}
             onChange={(e) => set("requests", e.target.value)}
@@ -741,63 +848,39 @@ export default function GroceryShop({
         </p>
       )}
 
-      {sent ? (
+      {sent === "whatsapp" && (
         <div className="mt-6 border-l-2 border-bt-gold bg-bt-cream px-5 py-4">
-          <p className="text-[14.5px] font-medium text-bt-navy">
-            {sent === "concierge"
-              ? t("Your list was sent to your concierge ✓", "Tu lista se envió a tu concierge ✓")
-              : sent === "whatsapp"
-                ? t("WhatsApp opened with your list.", "Se abrió WhatsApp con tu lista.")
-                : t("Your email app opened with your list.", "Se abrió tu correo con tu lista.")}
-          </p>
+          <p className="text-[14.5px] font-medium text-bt-navy">{t("WhatsApp opened with your list.", "Se abrió WhatsApp con tu lista.")}</p>
           <p className="mt-1 text-[13.5px] leading-[1.7] text-bt-charcoal/85">
-            {sent === "concierge"
-              ? t(
-                  "We'll confirm everything with you. Need a change? Update your list and send it again; the new one replaces the previous one.",
-                  "Te confirmaremos todo. ¿Quieres cambiar algo? Actualiza tu lista y mándala de nuevo; la nueva reemplaza a la anterior."
-                )
-              : t(
-                  "Just tap send there. Your concierge will confirm everything with you.",
-                  "Solo dale enviar ahí. Tu concierge te confirmará todo."
-                )}
+            {t(
+              "Just tap send there. Your concierge will confirm everything with you.",
+              "Solo dale enviar ahí. Tu concierge te confirmará todo."
+            )}
           </p>
-          {sent !== "concierge" && (
-            <button type="button" onClick={() => setSent("")} className="mt-2 text-[12.5px] font-medium text-bt-navy underline underline-offset-4">
-              {t("Didn’t open? Try again", "¿No se abrió? Intenta de nuevo")}
-            </button>
-          )}
+          <button type="button" onClick={() => setSent("")} className="mt-2 text-[12.5px] font-medium text-bt-navy underline underline-offset-4">
+            {t("Didn’t open? Try again", "¿No se abrió? Intenta de nuevo")}
+          </button>
         </div>
-      ) : null}
+      )}
 
       <div className="mt-6 space-y-3">
         {code && (
           <>
-            <button type="button" onClick={sendToConcierge} disabled={saving || sent === "concierge"} className={`${submitClass} disabled:opacity-60`}>
+            <button type="button" onClick={sendToConcierge} disabled={saving} className={`${submitClass} disabled:opacity-60`}>
               {saving
                 ? t("Sending…", "Enviando…")
                 : sent === "concierge"
-                  ? t("Sent ✓", "Enviada ✓")
+                  ? t("Send again", "Enviar de nuevo")
                   : t("Send to my concierge", "Enviar a mi concierge")}
             </button>
             <p className="pt-1 text-center text-[12px] uppercase tracking-[0.14em] text-bt-charcoal/60">{t("or", "o")}</p>
           </>
         )}
-        <button
-          type="button"
-          onClick={sendWhatsApp}
-          className={code ? "inline-flex min-h-11 w-full items-center justify-center border border-bt-navy/30 px-8 py-3.5 text-[11px] font-medium uppercase tracking-[0.14em] text-bt-navy transition hover:border-bt-navy hover:bg-bt-navy/[0.03] focus:outline-none focus:ring-2 focus:ring-bt-navy focus:ring-offset-2" : submitClass}
-        >
+        <button type="button" onClick={sendWhatsApp} className={code ? outlineClass : submitClass}>
           {t("Send by WhatsApp", "Enviar por WhatsApp")}
         </button>
-        <button
-          type="button"
-          onClick={sendEmail}
-          className="inline-flex min-h-11 w-full items-center justify-center border border-bt-navy/30 px-8 py-3.5 text-[11px] font-medium uppercase tracking-[0.14em] text-bt-navy transition hover:border-bt-navy hover:bg-bt-navy/[0.03] focus:outline-none focus:ring-2 focus:ring-bt-navy focus:ring-offset-2"
-        >
-          {t("Send by Email", "Enviar por Correo")}
-        </button>
         {count > 0 && (
-          <button type="button" onClick={copyList} className="block w-full pt-1 text-center text-[12.5px] font-medium text-bt-navy/75 hover:text-bt-navy">
+          <button type="button" onClick={copyList} className="block min-h-11 w-full text-center text-[12.5px] font-medium text-bt-navy/75 hover:text-bt-navy">
             {copied ? t("Copied ✓", "Copiada ✓") : t("Copy list", "Copiar lista")}
           </button>
         )}
@@ -1027,33 +1110,141 @@ export default function GroceryShop({
           </div>
         </div>
 
-        {/* Computer: list beside the catalog */}
+        {/* Computer: summary beside the catalog */}
         <aside className="hidden lg:block">
           <div className="sticky top-[170px] max-h-[calc(100vh-190px)] overflow-y-auto border border-bt-navy/10 bg-white p-7">
-            {listPanel()}
+            {summaryPanel()}
           </div>
         </aside>
       </div>
 
-      {/* Phone: bottom bar + full-screen list */}
+      {/* Phone: bottom bar opens the review screen */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-bt-navy/10 bg-white/95 p-3 backdrop-blur lg:hidden">
-        <button type="button" onClick={() => setSheet(true)} className={`${submitClass} mt-0`}>
+        <button type="button" onClick={openCart} className={`${submitClass} mt-0`}>
           {count > 0
-            ? t(`Review & Send · ${count} ${count === 1 ? "item" : "items"}`, `Revisar y Enviar · ${count} ${count === 1 ? "artículo" : "artículos"}`)
+            ? t(`Review & Send · ${itemsLabel(count)}`, `Revisar y Enviar · ${itemsLabel(count)}`)
             : t("Your List · Send to Concierge", "Tu Lista · Enviar al Concierge")}
         </button>
       </div>
 
-      {sheet && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-white lg:hidden" role="dialog" aria-modal="true" aria-label={t("Your list", "Tu lista")}>
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-bt-navy/10 bg-white px-6 py-3">
-            <button type="button" onClick={() => setSheet(false)} className="text-[13px] font-medium text-bt-navy">
-              ← {t("Keep shopping", "Seguir eligiendo")}
-            </button>
+      {/* Review screen and sent confirmation (every screen size) */}
+      {view !== "shop" && (
+        <div
+          ref={overlayRef}
+          className="fixed inset-0 z-50 overflow-y-auto bg-white"
+          role="dialog"
+          aria-modal="true"
+          aria-label={view === "done" ? t("List sent", "Lista enviada") : t("Review your list", "Revisa tu lista")}
+        >
+          <div className="sticky top-0 z-10 border-b border-bt-navy/10 bg-white/95 backdrop-blur">
+            <div className="mx-auto flex w-full max-w-[1180px] items-center justify-between gap-4 px-6 py-2 md:px-12">
+              <button type="button" onClick={backToShop} className="inline-flex min-h-11 items-center gap-2 text-[13px] font-medium text-bt-navy">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+                  <polyline points="15 18 9 12 15 6" />
+                </svg>
+                {view === "done" ? t("Back to groceries", "Volver a la despensa") : t("Keep shopping", "Seguir eligiendo")}
+              </button>
+              {view === "cart" && count > 0 && (
+                <span className="text-[12.5px] tabular-nums text-bt-charcoal/70">
+                  {itemsLabel(count)}
+                  {estimate > 0 ? ` · ${estimateLabel()}` : ""}
+                </span>
+              )}
+            </div>
           </div>
-          <div className="px-6 pb-12 pt-6">
-            {listPanel(true)}
-          </div>
+
+          {view === "cart" ? (
+            <div className="mx-auto w-full max-w-[1180px] px-6 pb-16 pt-8 md:px-12 md:pt-10 lg:grid lg:grid-cols-[minmax(0,1fr)_400px] lg:items-start lg:gap-16">
+              <div>
+                <div className="flex items-baseline justify-between gap-4">
+                  <h2 className="font-serif text-[32px] font-light leading-tight text-bt-navy md:text-[40px]">
+                    {t("Review your list", "Revisa tu lista")}
+                  </h2>
+                  {count > 0 && (
+                    <button type="button" onClick={clearList} className="shrink-0 text-[12.5px] font-medium text-bt-navy/70 underline-offset-4 hover:underline">
+                      {t("Clear list", "Borrar lista")}
+                    </button>
+                  )}
+                </div>
+                <p className="mb-7 mt-2 text-[14.5px] leading-[1.7] text-bt-charcoal/80">
+                  {t(
+                    "Change quantities, add a brand or note, or remove anything you don’t need. You can go back and add more at any time.",
+                    "Cambia cantidades, agrega una marca o nota, o quita lo que no necesites. Puedes regresar y agregar más cuando quieras."
+                  )}
+                </p>
+                {cartList()}
+                {count > 0 && (
+                  <div className="mt-6 flex flex-wrap items-center justify-between gap-4">
+                    <button type="button" onClick={backToShop} className="inline-flex min-h-11 items-center text-[13px] font-medium text-bt-navy underline underline-offset-4">
+                      + {t("Add more items", "Agregar más artículos")}
+                    </button>
+                    {estimate > 0 && (
+                      <p className="text-[13px] text-bt-charcoal/75">
+                        {t("Approximate groceries", "Despensa aproximada")}: {estimateLabel()}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="mt-12 lg:sticky lg:top-[84px] lg:mt-0">
+                <div className="border border-bt-navy/10 bg-white p-6 md:p-7">{detailsPanel()}</div>
+              </div>
+            </div>
+          ) : (
+            <div className="mx-auto flex w-full max-w-[620px] flex-col items-center px-6 pb-20 pt-14 text-center md:pt-20">
+              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-bt-navy">
+                <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="h-10 w-10">
+                  <polyline points="5 12.5 10 17.5 19 7" />
+                </svg>
+              </div>
+              <p className="mt-8 text-[11px] font-medium uppercase tracking-[0.18em] text-bt-gold-text">{t("List sent", "Lista enviada")}</p>
+              <h2 role="status" className="mt-3 font-serif text-[34px] font-light leading-tight text-bt-navy md:text-[42px]">
+                {t("Your concierge has your list", "Tu concierge ya tiene tu lista")}
+              </h2>
+              <p className="mt-4 text-[15px] leading-[1.75] text-bt-charcoal/85">
+                {t(
+                  "We’ll review it and confirm everything with you before you arrive.",
+                  "La revisaremos y te confirmaremos todo antes de tu llegada."
+                )}
+              </p>
+              <dl className="mt-8 grid w-full grid-cols-[auto_1fr] gap-x-8 gap-y-2.5 border-y border-bt-navy/10 py-5 text-left text-[14px]">
+                <dt className="text-bt-charcoal/70">{t("Items", "Artículos")}</dt>
+                <dd className="text-bt-navy">{count}{estimate > 0 ? ` · ${estimateLabel()}` : ""}</dd>
+                {villaName && (
+                  <>
+                    <dt className="text-bt-charcoal/70">Villa</dt>
+                    <dd className="text-bt-navy">{villaName}</dd>
+                  </>
+                )}
+                {s.arrival && (
+                  <>
+                    <dt className="text-bt-charcoal/70">{t("Arrival", "Llegada")}</dt>
+                    <dd className="text-bt-navy">{arrivalLabel()}</dd>
+                  </>
+                )}
+                {partyLabel() && (
+                  <>
+                    <dt className="text-bt-charcoal/70">{t("Guests", "Huéspedes")}</dt>
+                    <dd className="text-bt-navy">{partyLabel()}</dd>
+                  </>
+                )}
+              </dl>
+              <p className="mt-6 text-[13.5px] leading-[1.7] text-bt-charcoal/75">
+                {t(
+                  "Need a change? Edit your list and send it again. The new one replaces this one.",
+                  "¿Quieres cambiar algo? Edita tu lista y mándala de nuevo. La nueva reemplaza a esta."
+                )}
+              </p>
+              <div className="mt-8 flex w-full flex-col gap-3 sm:flex-row">
+                <button type="button" onClick={backToShop} className={`${submitClass} mt-0`}>
+                  {t("Back to groceries", "Volver a la despensa")}
+                </button>
+                <button type="button" onClick={() => setView("cart")} className={outlineClass}>
+                  {t("Edit my list", "Editar mi lista")}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
