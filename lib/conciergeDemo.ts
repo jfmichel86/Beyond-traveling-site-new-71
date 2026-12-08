@@ -1,6 +1,7 @@
 // Sample reservations so the concierge panel can be previewed locally
 // (npm run dev) before Sanity and Google sign-in are set up. Never saved.
-import type { PanelReservation } from "@/lib/concierge";
+import type { PanelReservation, RememberedSetup } from "@/lib/concierge";
+import { STANDARD_SETUP } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 
 const svc = (key: string, name: string, detail: string, when: string, sortDate: string, status: ConciergeService["status"], cost: number | null, notes = "", charge = true): ConciergeService => ({
@@ -21,6 +22,10 @@ const base = (id: string, guestName: string, villa: string, checkIn: string, che
 });
 
 export const DEMO_PANEL: PanelReservation[] = [
+  // Mexican Reserve bookings (properties we don't manage): the guide waits for the concierge's setup.
+  // La Punta 15 has nothing saved yet; Kupuri 29 was set up for an earlier guest (see DEMO_VILLA_SETUPS).
+  base("booking-MR-0001", "Laura Méndez", "La Punta 15", "2027-01-10", "2027-01-17", { adults: 6, children: 1 }),
+  base("booking-MR-0002", "Daniel Brooks", "Kupuri 29", "2027-02-14", "2027-02-21", { adults: 8, children: 2 }),
   base("booking-BK-0052", "Alex Johnson", "Villa Brezza", "2026-12-19", "2026-12-26", {
     submittedAt: "2026-11-03T15:00:00Z",
     generalNotes: "El cumpleaños es de la mamá (Linda), sorpresa: no mencionarlo por WhatsApp.",
@@ -58,3 +63,13 @@ export const DEMO_PANEL: PanelReservation[] = [
     ],
   }),
 ];
+
+/** Sample remembered setup (local preview only). */
+export const DEMO_VILLA_SETUPS: Record<string, RememberedSetup> = {
+  "kupuri-29": {
+    villa: "Kupuri 29",
+    updatedAt: "2026-11-28T18:00:00Z",
+    updatedBy: "concierge@beyondtravelingmx.com",
+    setup: { ...STANDARD_SETUP, carts4: 1, carts6: 1, kitchen: "chef", breakfast: true, lunch: false, dinner: true, extraMeals: true, extraMealsMxn: null, checkInTime: "4:00 pm", checkOutTime: "12:00 pm" },
+  },
+};

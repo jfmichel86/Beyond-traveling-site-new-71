@@ -189,6 +189,8 @@ export type ArrivalAnswers = {
   celebrations: Celebration[];
   activities: ActivityRequest[];
   notes: string;
+  /** Properties with a professional chef: what the group would like the chef to know. */
+  chefNotes?: string;
   confirmName: string;
   confirmed: boolean;
 };
@@ -210,6 +212,8 @@ export type Reservation = {
   /** The guest's unsent progress, saved on the server at each step. */
   draft?: { answers: ArrivalAnswers; step: number; updatedAt: string } | null;
   language?: string | null;
+  /** What the rental includes, chosen by the concierge (see setupOf). */
+  setup?: Partial<StaySetup> | null;
 };
 
 export const DIET_TAGS = [
@@ -325,6 +329,7 @@ export const pickupFor = (flightTime: string, intl = true) => {
 /** About 1 h 30 from landing at PVR to the villa (immigration, bags, drive). */
 export const VILLA_ARRIVAL_AFTER_LANDING = 90;
 export const CHECK_OUT_TIME = "11:00 am";
+export const CHECK_IN_TIME = "3:00 pm";
 /** Flights after this time can ask for a late check-out. */
 export const LATE_CHECKOUT_AFTER = 14 * 60;
 
@@ -342,14 +347,107 @@ export function carArrivalWindow(time: string) {
   return { eta: fmtTime(t), from: fmtTime(t - 30), to: fmtTime(t + 30) };
 }
 
-/** Every property includes one 6-passenger golf cart in the rent. */
+/** Managed villas include one 6-passenger golf cart in the rent. */
 export const INCLUDED_CART_SEATS = 6;
 
-/** Suggested extra cart(s) for the group size: 8–10 people → one 4-passenger; 11+ → 6-passenger(s). */
-export function cartSuggestion(total: number): { size: CartSize; qty: number } | null {
-  if (total >= 11) return { size: "6", qty: Math.ceil((total - INCLUDED_CART_SEATS) / 6) };
-  if (total >= 8) return { size: "4", qty: 1 };
-  return null;
+/**
+ * Suggested extra cart(s) for the group size, given the seats already included.
+ * With an included cart one extra person still fits (e.g. 7 in a 6-seater with a child on a lap);
+ * up to 4 more people → one 4-passenger; more → 6-passenger(s).
+ */
+export function cartSuggestion(total: number, included: number = INCLUDED_CART_SEATS): { size: CartSize; qty: number } | null {
+  const rest = total - included;
+  if (rest <= 0 || (included > 0 && rest <= 1)) return null;
+  if (rest <= 4) return { size: "4", qty: 1 };
+  return { size: "6", qty: Math.ceil(rest / 6) };
+}
+
+// ── What the rental includes (set by the concierge per reservation) ───────
+
+export type KitchenStaff = "cook" | "chef" | "none";
+export type StaySetup = {
+  /** The concierge saved it (Mexican Reserve guides stay closed until then). */
+  configured: boolean;
+  /** Golf carts included in the rent, by size (e.g. one 6-passenger and one 4-passenger). */
+  carts4: number;
+  carts6: number;
+  /** Who prepares the meals: the villa's cook (our dish menu), a professional chef (designs the menu), or nobody. */
+  kitchen: KitchenStaff;
+  /** Meal preparation included in the rent. */
+  breakfast: boolean;
+  lunch: boolean;
+  dinner: boolean;
+  /** Lunch or dinner can be added for a fee, besides the included meals. */
+  extraMeals: boolean;
+  /** Price per extra lunch or dinner (MXN); null = the concierge quotes it. */
+  extraMealsMxn: number | null;
+  /** Link to the chef's own menu (PDF or page), optional. */
+  menuUrl: string;
+  /** The property is inside Punta Mita (access cards, gate, golf carts). */
+  puntaMita: boolean;
+  /** Check-in from / check-out by, e.g. "3:00 pm" / "11:00 am". */
+  checkInTime: string;
+  checkOutTime: string;
+};
+
+/** Beyond Traveling's managed villas: what every guide offered before per-rental setups existed. */
+export const STANDARD_SETUP: StaySetup = {
+  configured: true,
+  carts4: 0,
+  carts6: 1,
+  kitchen: "cook",
+  breakfast: true,
+  lunch: false,
+  dinner: false,
+  extraMeals: true,
+  extraMealsMxn: MEAL_PREP.mxn,
+  menuUrl: "",
+  puntaMita: true,
+  checkInTime: CHECK_IN_TIME,
+  checkOutTime: CHECK_OUT_TIME,
+};
+
+/** Flights this long after check-out can ask for a late check-out (2 pm with an 11 am check-out). */
+export const lateCheckoutAfter = (s: StaySetup) => (parseTime(s.checkOutTime) ?? parseTime(CHECK_OUT_TIME)!) + 180;
+
+/** Remembered setups are kept per property name: "Kupuri 29" → "kupuri-29". */
+export const villaKey = (villa: string) =>
+  villa.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+
+/** Bookings of properties we don't manage (Mexican Reserve master): Booking ID starts with MR-. */
+export const isPartnerBooking = (id: string) => /^(booking-)?MR-/i.test(id || "");
+
+/** The setup a reservation uses: saved by the concierge, else the managed-villa standard. */
+export function setupOf(r: { id: string; setup?: Partial<StaySetup> | null }): StaySetup {
+  if (r.setup && r.setup.configured) return { ...STANDARD_SETUP, ...r.setup, configured: true };
+  return isPartnerBooking(r.id) ? { ...STANDARD_SETUP, configured: false } : STANDARD_SETUP;
+}
+
+/** A Mexican Reserve booking whose services the concierge hasn't chosen yet. */
+export const needsSetup = (r: { id: string; setup?: Partial<StaySetup> | null }) => !setupOf(r).configured;
+
+export const cartSeats = (s: StaySetup) => (s.puntaMita ? s.carts4 * 4 + s.carts6 * 6 : 0);
+
+/** "one 6-passenger golf cart" · "2 golf carts (one 6-passenger and one 4-passenger)" · "" when none. */
+export function includedCartsText(s: StaySetup, es = false): string {
+  if (!s.puntaMita) return "";
+  const n = s.carts4 + s.carts6;
+  if (!n) return "";
+  const kind = (k: number, seats: number) =>
+    !k ? "" : es ? `${k === 1 ? "uno" : k} de ${seats} pasajeros` : `${k === 1 ? "one" : k} ${seats}-passenger`;
+  if (n === 1) return es ? `un carrito de golf de ${s.carts6 ? 6 : 4} pasajeros` : `one ${s.carts6 ? 6 : 4}-passenger golf cart`;
+  const parts = [kind(s.carts6, 6), kind(s.carts4, 4)].filter(Boolean);
+  if (parts.length === 1) return es ? `${n} carritos de golf de ${s.carts6 ? 6 : 4} pasajeros` : `${n} ${s.carts6 ? 6 : 4}-passenger golf carts`;
+  return es ? `${n} carritos de golf (${parts.join(" y ")})` : `${n} golf carts (${parts.join(" and ")})`;
+}
+
+/** The meal is included in the rent. */
+export const mealIncluded = (s: StaySetup, meal: "breakfast" | "lunch" | "dinner") => s.kitchen !== "none" && s[meal];
+
+/** The guest can plan this meal: included, or (lunch/dinner) added for a fee when they said yes. */
+export function mealOffered(s: StaySetup, a: { extraMeals?: string } | null | undefined, meal: "breakfast" | "lunch" | "dinner") {
+  if (mealIncluded(s, meal)) return true;
+  return meal !== "breakfast" && s.kitchen !== "none" && s.extraMeals && a?.extraMeals === "yes";
 }
 
 /** All dates from a to b, inclusive (YYYY-MM-DD). */
@@ -386,7 +484,9 @@ export const mxn = (n: number) => `MXN ${n.toLocaleString("en-US")}`;
 
 /** Empty answers for a reservation: meal days from the stay, main guest prefilled. */
 export function blankAnswers(r: Reservation): ArrivalAnswers {
-  const breakfastDays = datesBetween(addDays(r.checkIn, 1), r.checkOut);
+  const s = setupOf(r);
+  const breakfastDays = mealIncluded(s, "breakfast") ? datesBetween(addDays(r.checkIn, 1), r.checkOut) : [];
+  const lunchDinnerDays = datesBetween(r.checkIn, addDays(r.checkOut, -1));
   const allDays = Array.from(new Set([...datesBetween(r.checkIn, r.checkOut)]));
   return {
     main: { name: r.guestName || "", email: r.email || "", phone: r.phone || "", address: "" },
@@ -406,14 +506,15 @@ export function blankAnswers(r: Reservation): ArrivalAnswers {
     meals: allDays.map((date) => ({
       date,
       breakfast: { on: breakfastDays.includes(date), time: "9:00 am", savory: [], sweet: [] },
-      lunch: { on: false, time: "2:00 pm", dishes: [] },
-      dinner: { on: false, time: "7:30 pm", dishes: [] },
+      lunch: { on: mealIncluded(s, "lunch") && lunchDinnerDays.includes(date), time: "2:00 pm", dishes: [] },
+      dinner: { on: mealIncluded(s, "dinner") && lunchDinnerDays.includes(date), time: "7:30 pm", dishes: [] },
     })),
     extraMeals: "",
     carts: [],
     celebrations: [],
     activities: [],
     notes: "",
+    chefNotes: "",
     confirmName: "",
     confirmed: false,
   };
@@ -460,7 +561,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     t("Group", "Grupo"),
     [
       ...a.people.filter((p) => p.name.trim()).map((p, i) => `${i + 1}. ${p.name}${p.age ? ` (${p.age})` : ""}`),
-      `${t("Access cards (estimate)", "Tarjetas de acceso (estimado)")}: USD ${accessFeeUsd(a.people).toFixed(2)}`,
+      ...(setupOf(r).puntaMita ? [`${t("Access cards (estimate)", "Tarjetas de acceso (estimado)")}: USD ${accessFeeUsd(a.people).toFixed(2)}`] : []),
     ],
     es
       ? `${n(c.adults, "adulto mayor de 13", "adultos mayores de 13")}, ${n(c.children, "niño de 5 a 13", "niños de 5 a 13")}, ${n(c.under5, "menor de 5", "menores de 5")}`
@@ -518,21 +619,28 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
   );
   const mealLines: string[] = [];
   const picks = (list: DishPick[]) => list.map((p) => pickText(p, es)).join(", ");
+  const st = setupOf(r);
+  const chef = st.kitchen === "chef";
   for (const m of normalizeAnswers(a).meals) {
     const parts: string[] = [];
-    if (m.breakfast.on)
+    const bOn = m.breakfast.on && m.date !== r.checkIn && mealOffered(st, a, "breakfast");
+    const lOn = m.lunch.on && m.date !== r.checkOut && mealOffered(st, a, "lunch");
+    const dOn = m.dinner.on && m.date !== r.checkOut && mealOffered(st, a, "dinner");
+    if (bOn && chef) parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}`);
+    else if (bOn)
       parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}`);
-    if (m.lunch.on) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : ""}`);
-    if (m.dinner.on) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : ""}`);
+    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : ""}`);
+    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : ""}`);
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }
-  add(t("Meals", "Comidas"), mealLines);
+  add(t("Meals", "Comidas"), mealLines, chef ? t("prepared by the chef", "preparadas por el chef") : undefined);
+  if (chef && a.chefNotes?.trim()) add(t("For the chef", "Para el chef"), [a.chefNotes.trim()]);
 
   // Extras
   add(
     t("Extra golf carts", "Carritos de golf adicionales"),
     a.carts.map((g) => `${g.qty} × ${g.size} ${t("passengers", "pasajeros")} · ${d(g.from)} → ${d(g.to)}`),
-    t("one 6-passenger cart is included", "incluye un carrito de 6 pasajeros")
+    cartSeats(st) ? t(`includes ${includedCartsText(st)}`, `incluye ${includedCartsText(st, true)}`) : t("no golf cart included", "sin carrito incluido")
   );
   add(
     t("Celebrations", "Celebraciones"),

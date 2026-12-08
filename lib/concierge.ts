@@ -8,8 +8,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import { SANITY_PROJECT_ID } from "@/lib/sanity";
-import type { ArrivalAnswers, Reservation } from "@/lib/arrival";
-import { normalizeAnswers } from "@/lib/arrival";
+import type { ArrivalAnswers, Reservation, StaySetup } from "@/lib/arrival";
+import { normalizeAnswers, villaKey } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 import type { GroceryList, SavedGroceryList } from "@/lib/groceryList";
 
@@ -55,7 +55,7 @@ const parse = <T,>(json?: string | null): T | null => {
 const RESERVATION_FIELDS = `"id": _id, code, guestName, email, phone, villa,
   "propertyType": coalesce(propertyType, "villa"), checkIn, checkOut, adults, children,
   answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language,
-  "services": coalesce(services, [])`;
+  "services": coalesce(services, []), setup`;
 
 type RawReservation = Omit<Reservation, "answers" | "draft"> & {
   answersJson?: string | null;
@@ -176,6 +176,28 @@ export async function getReservationById(id: string): Promise<PanelReservation |
 /** The concierge's work on a reservation: services (status, cost, notes), general notes, VAT. */
 export async function saveConciergeData(id: string, data: { services: ConciergeService[]; generalNotes: string; addVat: boolean }) {
   await mutate([{ patch: { id, set: { services: data.services, generalNotes: data.generalNotes, addVat: data.addVat } } }]);
+}
+
+/** What the rental includes (golf cart, meals, cook or chef…), chosen by the concierge. The guide adapts to it.
+ *  It's also remembered for the property, so the next booking of the same villa starts with it. */
+export async function saveSetup(id: string, setup: StaySetup, villa: string, by: string) {
+  const saved = { ...setup, configured: true };
+  const key = villaKey(villa);
+  await mutate([
+    { patch: { id, set: { setup: saved } } },
+    ...(key
+      ? [{ createOrReplace: { _id: `villaSetup-${key}`, _type: "villaSetup", villa, setup: saved, updatedAt: new Date().toISOString(), updatedBy: by } }]
+      : []),
+  ]);
+}
+
+export type RememberedSetup = { setup: StaySetup; villa: string; updatedAt: string; updatedBy: string };
+
+/** The setup last saved for this property (any booking), or null. */
+export async function getVillaSetup(villa: string): Promise<RememberedSetup | null> {
+  const key = villaKey(villa);
+  if (!conciergeReady() || !key) return null;
+  return query<RememberedSetup | null>(`*[_id == $id][0]{ setup, villa, updatedAt, updatedBy }`, { id: `villaSetup-${key}` });
 }
 
 /** Archive (hide from the panel) or bring back a reservation. Nothing is deleted. */

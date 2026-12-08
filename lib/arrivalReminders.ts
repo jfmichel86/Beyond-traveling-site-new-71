@@ -9,6 +9,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { PanelReservation } from "@/lib/concierge";
+import { needsSetup } from "@/lib/arrival";
 import { arrivalLink, sendViaSheet, addReminder } from "@/lib/concierge";
 import { arrivalSubject, renderReminderEmail, grocerySubject, renderGroceryReminderEmail } from "@/lib/arrivalEmail";
 import { fmtDate, addDays, GROCERY_FEE, GROCERY_LATE_FEE } from "@/lib/arrival";
@@ -25,6 +26,7 @@ export type DueReminder = { kind: "not-started" | "incomplete"; tag: string };
 
 export function dueReminder(r: PanelReservation, now = Date.now()): DueReminder | null {
   if (r.archived || r.submittedAt || !r.email || !/@/.test(r.email)) return null;
+  if (needsSetup(r)) return null; // the guide isn't open yet: the concierge must choose the included services first
   const days = daysToArrival(r);
   if (days < 1) return null;
   const sent = new Set(r.reminders.map((x) => x.kind));

@@ -12,7 +12,6 @@ import {
   vehicleName,
   GOLF_CARTS,
   seasonFor,
-  MEAL_PREP,
   GROCERY_FEE,
   VAT_PCT,
   fmtDate,
@@ -26,6 +25,9 @@ import {
   pickText,
   celebrationTitle,
   slotTime,
+  setupOf,
+  mealIncluded,
+  mealOffered,
 } from "@/lib/arrival";
 
 export type ServiceStatus = "pending" | "requested" | "confirmed" | "unavailable";
@@ -77,9 +79,11 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
   const out: Draft[] = [];
   const add = (x: Omit<Draft, "source">) => out.push({ source: "guide", ...x });
 
+  const setup = setupOf(r);
+
   // Access cards (Club Punta Mita)
   const c = groupCounts(a.people);
-  if (c.adults + c.children > 0)
+  if (setup.puntaMita && c.adults + c.children > 0)
     add({
       key: "access-cards",
       name: t("Club Punta Mita access cards", "Tarjetas de acceso Club Punta Mita"),
@@ -150,22 +154,39 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
     });
   }
 
-  // Lunch / dinner prepared by the cook
+  // Lunch / dinner at the villa: included in the rent (no charge) or added for a fee
+  const chef = setup.kitchen === "chef";
   for (const m of normalizeAnswers(a).meals) {
+    if (m.date === r.checkOut) continue;
     for (const meal of ["lunch", "dinner"] as const) {
       const x = m[meal];
-      if (!x.on) continue;
+      if (!x.on || !mealOffered(setup, a, meal)) continue;
+      const included = mealIncluded(setup, meal);
+      const dishes = chef
+        ? t("Menu by the chef", "Menú del chef")
+        : x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir");
       add({
         key: `${meal}-${m.date}`,
         name: meal === "lunch" ? t("Lunch at the villa", "Comida en la villa") : t("Dinner at the villa", "Cena en la villa"),
-        detail: x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir"),
+        detail: included ? `${dishes} · ${t("included in the rent", "incluida en la renta")}` : dishes,
         when: `${d(m.date)} · ${x.time}`,
         sortDate: m.date,
-        cost: MEAL_PREP.mxn,
-        charge: true,
+        cost: included ? null : setup.extraMealsMxn,
+        charge: !included,
       });
     }
   }
+  // Chef: the group's wishes for the menu
+  if (chef && a.chefNotes?.trim())
+    add({
+      key: "chef-menu",
+      name: t("Menu with the chef", "Menú con el chef"),
+      detail: a.chefNotes.trim().slice(0, 600),
+      when: d(r.checkIn),
+      sortDate: r.checkIn,
+      cost: null,
+      charge: false,
+    });
 
   // Extra golf carts
   const season = seasonFor(r.checkIn);
