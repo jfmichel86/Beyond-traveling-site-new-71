@@ -1,7 +1,7 @@
 import React from "react";
 import { notFound } from "next/navigation";
-import ArrivalForm, { type MenuOptions, type Option } from "./ArrivalForm";
-import { DEMO_RESERVATION, type Reservation } from "@/lib/arrival";
+import ArrivalForm, { MexicanReserveBand, type MenuOptions, type Option } from "./ArrivalForm";
+import { DEMO_RESERVATION, isPartnerBooking, needsSetup, type Reservation, type StaySetup } from "@/lib/arrival";
 import { conciergeReady, getReservation } from "@/lib/concierge";
 import { MENU_ES, villaDiningCategories } from "@/lib/villaDiningMenu";
 import { discoverCategories } from "@/lib/discoverPuntaMita";
@@ -112,15 +112,50 @@ function menuOptions(): MenuOptions {
   };
 }
 
-export default async function ArrivalPage({ params }: { params: { code: string } }) {
+/** Local preview only (no Sanity key): /arrival/demo?setup={…} shows the sample guide with a concierge setup. */
+function previewSetup(raw: string | string[] | undefined): Partial<StaySetup> | null {
+  if (conciergeReady() || typeof raw !== "string") return null;
+  try {
+    const s = JSON.parse(raw) as Partial<StaySetup>;
+    return s && typeof s === "object" ? { ...s, configured: true } : null;
+  } catch {
+    return null;
+  }
+}
+
+export default async function ArrivalPage({ params, searchParams }: { params: { code: string }; searchParams?: Record<string, string | string[] | undefined> }) {
   let reservation: Reservation | null = null;
-  if (params.code === "demo") reservation = DEMO_RESERVATION;
+  const preview = params.code === "demo" ? previewSetup(searchParams?.setup) : null;
+  if (preview) {
+    // Its own code, so answers saved on this device for one setup don't mix with another
+    const tag = Array.from(JSON.stringify(preview)).reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(36);
+    reservation = { ...DEMO_RESERVATION, code: `demo${tag}`, setup: preview };
+  } else if (params.code === "demo") reservation = DEMO_RESERVATION;
   else if (conciergeReady()) reservation = await getReservation(params.code).catch(() => null);
   if (!reservation) notFound();
 
+  // Mexican Reserve bookings: closed until the concierge chooses what the rental includes,
+  // so the guest never sees meals or golf carts that their villa doesn't offer.
+  if (needsSetup(reservation))
+    return (
+      <div translate="no" className="min-h-screen bg-bt-cream/40">
+        <div className="mr-villa mx-auto max-w-[620px] px-5 pb-14 pt-16 text-center">
+          <MexicanReserveBand es={false} />
+          <p className="text-[11px] uppercase tracking-[0.2em] text-bt-gold-text">Arrival guide · Guía de llegada</p>
+          <h1 className="mt-3 font-serif text-[34px] font-light leading-tight text-bt-navy">{reservation.villa}</h1>
+          <p className="mt-6 text-[15px] leading-relaxed text-bt-charcoal">
+            Your concierge is preparing your arrival guide with everything your villa includes. You&apos;ll be able to open it here very soon.
+          </p>
+          <p className="mt-4 text-[15px] leading-relaxed text-bt-charcoal">
+            Tu concierge está preparando tu guía de llegada con todo lo que incluye tu villa. Muy pronto podrás abrirla aquí.
+          </p>
+        </div>
+      </div>
+    );
+
   return (
     <div translate="no" className="min-h-screen bg-bt-cream/40">
-      <ArrivalForm reservation={reservation} menus={menuOptions()} />
+      <ArrivalForm reservation={reservation} menus={menuOptions()} partner={isPartnerBooking(reservation.id) || !!preview} />
     </div>
   );
 }

@@ -18,7 +18,6 @@ import {
   GOLF_CARTS,
   carArrivalWindow,
   cartSuggestion,
-  INCLUDED_CART_SEATS,
   BREAKFAST_EARLIEST,
   GROCERY_FEE,
   MEAL_PREP,
@@ -35,14 +34,18 @@ import {
   parseTime,
   rid,
   villaArrivalWindow,
-  CHECK_OUT_TIME,
-  LATE_CHECKOUT_AFTER,
+  lateCheckoutAfter,
   seasonFor,
   summarize,
   itinerary,
   vehicleFor,
   MAX_DISHES,
   normalizeAnswers,
+  setupOf,
+  mealIncluded,
+  mealOffered,
+  cartSeats,
+  includedCartsText,
   type ActivityRequest,
   type ArrivalAnswers,
   type Celebration,
@@ -549,11 +552,38 @@ const CAT_SHORT: Record<string, L10n> = {
   "high-end-vip-experiences": { en: "VIP Experiences", es: "Experiencias VIP" },
 };
 
-export default function ArrivalForm({ reservation, menus }: { reservation: Reservation; menus: MenuOptions }) {
+/** Mexican Reserve bookings: their logo, and who takes care of the stay (Beyond Traveling, the sister company). */
+export function MexicanReserveBand({ es, full = false }: { es: boolean; full?: boolean }) {
+  return (
+    <div className="arr-mr">
+      <Image src="/logo-mexican-reserve.png" alt="Mexican Reserve" width={440} height={139} className="arr-mr-logo" priority />
+      {full ? (
+        <p className="arr-mr-text">
+          {es
+            ? "Tu estancia con Mexican Reserve la atiende el equipo de concierge de Beyond Traveling, nuestra empresa hermana. Somos el mismo equipo de principio a fin."
+            : "Your Mexican Reserve stay is taken care of by the concierge team of Beyond Traveling, our sister company. One team from start to finish."}
+        </p>
+      ) : (
+        <p className="arr-mr-text arr-mr-small">{es ? "Con el equipo de concierge de Beyond Traveling, nuestra empresa hermana" : "With the concierge team of Beyond Traveling, our sister company"}</p>
+      )}
+    </div>
+  );
+}
+
+export default function ArrivalForm({ reservation, menus, partner = false }: { reservation: Reservation; menus: MenuOptions; partner?: boolean }) {
   const es = isEsPath(usePathname() || "/");
   const t = (en: string, esText: string) => (es ? esText : en);
   const r = reservation;
   const KEY = `bt-arrival-${r.code}`;
+  // What this rental includes (chosen by the concierge; managed villas use the standard)
+  const setup = setupOf(r);
+  const cook = setup.kitchen === "cook";
+  const chef = setup.kitchen === "chef";
+  const pm = setup.puntaMita;
+  const includedSeats = cartSeats(setup);
+  const ldIncluded = (["lunch", "dinner"] as const).filter((m) => mealIncluded(setup, m));
+  const offerExtra = setup.kitchen !== "none" && setup.extraMeals && ldIncluded.length < 2;
+  const extraPrice = setup.extraMealsMxn;
 
   const [a, setA] = useState<ArrivalAnswers>(() => (r.answers ? { ...blankAnswers(r), ...r.answers } : blankAnswers(r)));
   const [stepError, setStepError] = useState("");
@@ -763,9 +793,9 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
     const mealDays = a.meals
       .map((m) => ({
         m,
-        b: m.date !== r.checkIn && m.breakfast.on,
-        l: a.extraMeals === "yes" && m.date !== r.checkOut && m.lunch.on,
-        d: a.extraMeals === "yes" && m.date !== r.checkOut && m.dinner.on,
+        b: m.date !== r.checkIn && m.breakfast.on && mealOffered(setup, a, "breakfast"),
+        l: m.date !== r.checkOut && m.lunch.on && mealOffered(setup, a, "lunch"),
+        d: m.date !== r.checkOut && m.dinner.on && mealOffered(setup, a, "dinner"),
       }))
       .filter((x) => x.b || x.l || x.d);
     // Consecutive days with exactly the same meals are shown once ("Sun 20 – Fri 25")
@@ -782,7 +812,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
     const charges = servicesFromAnswers(r, a).filter((x) => x.cost !== null && x.charge);
     const total = charges.reduce((s, x) => s + (x.cost || 0), 0);
     const arrival = sec((tt) => /^Airport transfers|^Arrival|^Late check-out/.test(tt));
-    const food = sec((tt) => /^Grocery|^Allergies/.test(tt)).filter((x) => x.items.some((i) => clean(i).trim() && clean(i).trim() !== "—"));
+    const food = sec((tt) => /^Grocery|^Allergies|^For the chef/.test(tt)).filter((x) => x.items.some((i) => clean(i).trim() && clean(i).trim() !== "—"));
     const carts = sec((tt) => /^Extra golf carts/.test(tt));
     const notes = sec((tt) => /^Other notes/.test(tt));
     const group = sec((tt) => tt === "Group")[0];
@@ -886,9 +916,9 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                         )}
                       </div>
                       <div className="arr-rv-meals">
-                        {b && block(t("Breakfast", "Desayuno"), m.breakfast.time, [{ label: t("Savory", "Salado"), picks: m.breakfast.savory }, { label: t("Sweet", "Dulce"), picks: m.breakfast.sweet }], t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt"))}
-                        {l && block(t("Lunch", "Comida"), m.lunch.time, [{ picks: m.lunch.dishes }], t("Dishes to be decided", "Platillos por definir"))}
-                        {d && block(t("Dinner", "Cena"), m.dinner.time, [{ picks: m.dinner.dishes }], t("Dishes to be decided", "Platillos por definir"))}
+                        {b && block(t("Breakfast", "Desayuno"), m.breakfast.time, chef ? [] : [{ label: t("Savory", "Salado"), picks: m.breakfast.savory }, { label: t("Sweet", "Dulce"), picks: m.breakfast.sweet }], chef ? t("Menu by the chef", "Menú del chef") : t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt"))}
+                        {l && block(t("Lunch", "Comida"), m.lunch.time, chef ? [] : [{ picks: m.lunch.dishes }], chef ? t("Menu by the chef", "Menú del chef") : t("Dishes to be decided", "Platillos por definir"))}
+                        {d && block(t("Dinner", "Cena"), m.dinner.time, chef ? [] : [{ picks: m.dinner.dishes }], chef ? t("Menu by the chef", "Menú del chef") : t("Dishes to be decided", "Platillos por definir"))}
                       </div>
                     </div>
                   );
@@ -1010,7 +1040,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
     setStep(target);
     window.scrollTo({ top: 0, behavior: "smooth" });
     // Save progress on the server, so it follows the guest to another device and the concierge sees where they are
-    if (r.code !== "demo" && !sent) {
+    if (r.id !== "demo" && !sent) {
       try {
         void fetch(`/api/arrival/${encodeURIComponent(r.code)}/draft`, {
           method: "POST",
@@ -1029,7 +1059,9 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
     if (s === 0) {
       const m = a.main;
       if (!m.name.trim() || !m.phone.trim() || !m.email.trim() || !m.address.trim())
-        return t("Please fill in all four fields. We need them to process your Club Punta Mita access cards.", "Llena los cuatro campos. Los necesitamos para tramitar tus tarjetas de acceso del Club Punta Mita.");
+        return pm
+          ? t("Please fill in all four fields. We need them to process your Club Punta Mita access cards.", "Llena los cuatro campos. Los necesitamos para tramitar tus tarjetas de acceso del Club Punta Mita.")
+          : t("Please fill in all four fields.", "Llena los cuatro campos.");
       if (!/^\S+@\S+\.\S+$/.test(m.email.trim())) return t("Please check the email address.", "Revisa el correo electrónico.");
     }
     if (s === 1) {
@@ -1056,14 +1088,14 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
     }
     if (s === 3) {
       for (const m of a.meals) {
-        if (m.date !== r.checkIn && m.breakfast.on && (missingCounts(m.breakfast.savory, savorySections) || missingCounts(m.breakfast.sweet, sweetSections)))
+        if (cook && mealOffered(setup, a, "breakfast") && m.date !== r.checkIn && m.breakfast.on && (missingCounts(m.breakfast.savory, savorySections) || missingCounts(m.breakfast.sweet, sweetSections)))
           return t(
             `You chose 2 breakfast dishes on ${fmtDate(m.date)}. Please tell us how many adults and children will have each one. If nobody will have one of them, tap it to remove it.`,
             `Elegiste 2 platillos de desayuno el ${fmtDate(m.date, true)}. Cuéntanos cuántos adultos y niños comerán cada uno. Si nadie comerá alguno, tócalo para quitarlo.`
           );
-        if (a.extraMeals === "yes" && m.date !== r.checkOut)
+        if (cook && m.date !== r.checkOut)
           for (const meal of ["lunch", "dinner"] as const)
-            if (m[meal].on && missingCounts(m[meal].dishes, extraSections(meal)))
+            if (mealOffered(setup, a, meal) && m[meal].on && missingCounts(m[meal].dishes, extraSections(meal)))
               return t(
                 `You chose 2 dishes of the same kind for ${meal} on ${fmtDate(m.date)}. Please tell us how many adults and children will have each one. If nobody will have one of them, tap it to remove it.`,
                 `Elegiste 2 platillos del mismo tipo para la ${meal === "lunch" ? "comida" : "cena"} del ${fmtDate(m.date, true)}. Cuéntanos cuántos adultos y niños comerán cada uno. Si nadie comerá alguno, tócalo para quitarlo.`
@@ -1089,9 +1121,9 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
   // Departure on check-out day after 2 pm → offer a late check-out request
   const lateDeparture = (() => {
     if (a.transport === "no" && a.ownMode === "car")
-      return a.ownDeparture.date === r.checkOut && (parseTime(a.ownDeparture.time) ?? 0) > (parseTime(CHECK_OUT_TIME) ?? 660);
+      return a.ownDeparture.date === r.checkOut && (parseTime(a.ownDeparture.time) ?? 0) > (parseTime(setup.checkOutTime) ?? 660);
     const deps: { date: string; time: string }[] = a.transport === "yes" ? a.departures : a.transport === "no" ? [a.ownDeparture] : [];
-    return deps.some((d) => d.date === r.checkOut && (parseTime(d.time) ?? 0) >= LATE_CHECKOUT_AFTER);
+    return deps.some((d) => d.date === r.checkOut && (parseTime(d.time) ?? 0) >= lateCheckoutAfter(setup));
   })();
 
   const kidsAges = a.people.filter((p) => { const n = parseFloat(String(p.age)); return Number.isFinite(n) && n < 8; }).map((p) => p.age);
@@ -1250,7 +1282,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
     setSending(true);
     setError("");
     try {
-      const res = await fetch(`/api/arrival/${encodeURIComponent(r.code)}`, {
+      const res = await fetch(`/api/arrival/${encodeURIComponent(r.id === "demo" ? "demo" : r.code)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: a, lang: es ? "es" : "en" }),
@@ -1304,6 +1336,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
   if (sent) {
     return (
       <div className="mr-villa gro-details arr-wrap">
+        {partner && <MexicanReserveBand es={es} full />}
         <p className="arr-eyebrow">{r.villa}</p>
         <h1 className="arr-h1">{t("Thank you!", "¡Gracias!")}</h1>
         <p className="arr-p">
@@ -1341,6 +1374,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
       </div>
 
       {/* 0 · Welcome */}
+      {partner && <MexicanReserveBand es={es} full={step === 0} />}
       {step === 0 && (
         <section>
           <p className="arr-eyebrow">{t("Arrival guide", "Guía de llegada")}</p>
@@ -1348,14 +1382,21 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
           <div className="arr-card arr-stay">
             <p className="arr-card-title">{r.villa}</p>
             <p className="arr-p">{fmtDate(r.checkIn, es, true)} → {fmtDate(r.checkOut, es, true)}</p>
+            <p className="arr-hint" style={{ marginTop: 2 }}>
+              {t(`Check-in from ${setup.checkInTime} · Check-out by ${setup.checkOutTime}`, `Entrada desde las ${setup.checkInTime} · Salida a más tardar a las ${setup.checkOutTime}`)}
+            </p>
           </div>
           <p className="arr-p">
             {t(
-              "A few short steps so we can prepare everything for your arrival: your group, flights, meals, golf carts and anything you'd like to celebrate or book. It takes about 5 minutes, and your progress is saved on this device.",
-              "Unos pasos cortos para preparar todo para tu llegada: tu grupo, vuelos, comidas, carritos de golf y lo que quieras celebrar o reservar. Toma unos 5 minutos y tu avance se guarda en este dispositivo."
+              `A few short steps so we can prepare everything for your arrival: your group, flights, ${setup.kitchen === "none" ? "groceries" : "meals"}${pm ? ", golf carts" : ""} and anything you'd like to celebrate or book. It takes about 5 minutes, and your progress is saved on this device.`,
+              `Unos pasos cortos para preparar todo para tu llegada: tu grupo, vuelos, ${setup.kitchen === "none" ? "despensa" : "comidas"}${pm ? ", carritos de golf" : ""} y lo que quieras celebrar o reservar. Toma unos 5 minutos y tu avance se guarda en este dispositivo.`
             )}
           </p>
-          <p className="arr-note">{t("All four fields are required: we need them to process your Club Punta Mita access cards.", "Los cuatro campos son obligatorios: los necesitamos para tramitar tus tarjetas de acceso del Club Punta Mita.")}</p>
+          <p className="arr-note">
+            {pm
+              ? t("All four fields are required: we need them to process your Club Punta Mita access cards.", "Los cuatro campos son obligatorios: los necesitamos para tramitar tus tarjetas de acceso del Club Punta Mita.")
+              : t("All four fields are required, so your concierge can reach you and prepare your stay.", "Los cuatro campos son obligatorios, para que tu concierge pueda contactarte y preparar tu estancia.")}
+          </p>
           <div className="iq-field"><span className="iq-label">{t("Main guest name", "Nombre del huésped principal")}</span>
             <input className="iq-input" value={a.main.name} onChange={(e) => up((x) => ({ ...x, main: { ...x.main, name: e.target.value } }))} autoComplete="name" /></div>
           <div className="iq-field"><span className="iq-label">{t("Mobile phone (WhatsApp)", "Celular (WhatsApp)")}</span>
@@ -1371,7 +1412,11 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
       {step === 1 && (
         <section>
           <h1 className="arr-h1">{t("Who's coming?", "¿Quiénes vienen?")}</h1>
-          <p className="arr-p">{t("Add everyone in your group with their age. We use it for the Club Punta Mita access cards and car seats.", "Agrega a todas las personas del grupo con su edad. La usamos para las tarjetas de acceso del Club Punta Mita y las sillas de auto.")}</p>
+          <p className="arr-p">
+            {pm
+              ? t("Add everyone in your group with their age. We use it for the Club Punta Mita access cards and car seats.", "Agrega a todas las personas del grupo con su edad. La usamos para las tarjetas de acceso del Club Punta Mita y las sillas de auto.")
+              : t("Add everyone in your group with their age. We use it to prepare the villa and for car seats.", "Agrega a todas las personas del grupo con su edad. La usamos para preparar la villa y para las sillas de auto.")}
+          </p>
           <div className="space-y-3">
             {a.people.map((p, i) => (
               <div key={i} className="arr-person">
@@ -1385,6 +1430,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
 
           <div className="arr-card arr-summary">
             <p><b>{counts.total}</b> {counts.total === 1 ? t("guest", "huésped") : t("guests", "huéspedes")}: {counts.adults} {t("over 13", "mayores de 13")} · {counts.children} {t("ages 5–13", "de 5 a 13")} · {counts.under5} {t("under 5", "menores de 5")}</p>
+            {pm && (<>
             <p className="mt-2">
               {t("Club Punta Mita access cards", "Tarjetas de acceso Club Punta Mita")}: <b>≈ USD {accessFeeUsd(a.people).toFixed(2)}</b>
             </p>
@@ -1394,6 +1440,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                 `USD ${ACCESS_FEE.adultUsd} por huésped mayor de 13 y USD ${ACCESS_FEE.childUsd} por niño de 5 a 13, más ${ACCESS_FEE.servicePct}% de servicio y ${ACCESS_FEE.vatPct}% de IVA. Incluye beach clubs, campo de golf, gimnasio y centro de raqueta (consumos y green fees no incluidos). Tu concierge te enviará un link de pago en MXN.`
               )}
             </p>
+            </>)}
             {counts.unknown > 0 && <p className="arr-warn">{t("Please add an age for every guest.", "Agrega la edad de cada huésped.")}</p>}
           </div>
         </section>
@@ -1431,7 +1478,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
               <h2 className="arr-h2">{t("Arrivals", "Llegadas")}</h2>
               {flightCards(false)}
               <h2 className="arr-h2">{t("Departures", "Salidas")}</h2>
-              <p className="arr-note">{t(`Check-out is at ${CHECK_OUT_TIME} at the latest. We recommend leaving Punta Mita 3 hours before an international flight and 2 hours before a domestic flight.`, `La salida es a más tardar a las ${CHECK_OUT_TIME}. Recomendamos salir de Punta Mita 3 horas antes de un vuelo internacional y 2 horas antes de uno nacional.`)}</p>
+              <p className="arr-note">{t(`Check-out is at ${setup.checkOutTime} at the latest. We recommend leaving Punta Mita 3 hours before an international flight and 2 hours before a domestic flight.`, `La salida es a más tardar a las ${setup.checkOutTime}. Recomendamos salir de Punta Mita 3 horas antes de un vuelo internacional y 2 horas antes de uno nacional.`)}</p>
               {flightCards(true)}
             </>
           )}
@@ -1447,7 +1494,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                 <>
                   <p className="arr-p">{t("Please tell us your arrival flight so we can estimate when you'll reach the villa and have your concierge waiting for you.", "Cuéntanos tu vuelo de llegada para calcular a qué hora llegarás a la villa y que tu concierge te espere.")}</p>
                   {ownFlightFields("ownArrival")}
-                  <p className="arr-note">{t(`Check-out is at ${CHECK_OUT_TIME} at the latest. We recommend leaving Punta Mita 3 hours before an international flight and 2 hours before a domestic flight.`, `La salida es a más tardar a las ${CHECK_OUT_TIME}. Recomendamos salir de Punta Mita 3 horas antes de un vuelo internacional y 2 horas antes de uno nacional.`)}</p>
+                  <p className="arr-note">{t(`Check-out is at ${setup.checkOutTime} at the latest. We recommend leaving Punta Mita 3 hours before an international flight and 2 hours before a domestic flight.`, `La salida es a más tardar a las ${setup.checkOutTime}. Recomendamos salir de Punta Mita 3 horas antes de un vuelo internacional y 2 horas antes de uno nacional.`)}</p>
                   {ownFlightFields("ownDeparture")}
                 </>
               )}
@@ -1474,7 +1521,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                       <Picker label={t("Date", "Fecha")} value={a.ownDeparture.date} options={dateOpts(flightDates)} placeholder={t("Select", "Elige")} onChange={(v) => up((x) => ({ ...x, ownDeparture: { ...x.ownDeparture, date: v } }))} />
                       <Picker label={t("Leaving the villa", "Salida de la villa")} value={a.ownDeparture.time} options={TIMES} placeholder="11:00 am" onChange={(v) => up((x) => ({ ...x, ownDeparture: { ...x.ownDeparture, time: v } }))} />
                     </div>
-                    <p className="arr-hint">{t(`Check-out is at ${CHECK_OUT_TIME} at the latest.`, `La salida es a más tardar a las ${CHECK_OUT_TIME}.`)}</p>
+                    <p className="arr-hint">{t(`Check-out is at ${setup.checkOutTime} at the latest.`, `La salida es a más tardar a las ${setup.checkOutTime}.`)}</p>
                   </div>
                 </>
               )}
@@ -1486,7 +1533,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
               <label className="arr-toggle">
                 <input type="checkbox" checked={a.lateCheckout.want} onChange={(e) => up((x) => ({ ...x, lateCheckout: { ...x.lateCheckout, want: e.target.checked } }))} />
                 <span>{a.transport === "no" && a.ownMode === "car"
-                    ? t(`Check-out is at ${CHECK_OUT_TIME}. Would you like to request a late check-out?`, `La salida es a las ${CHECK_OUT_TIME}. ¿Quieres solicitar una salida tardía?`)
+                    ? t(`Check-out is at ${setup.checkOutTime}. Would you like to request a late check-out?`, `La salida es a las ${setup.checkOutTime}. ¿Quieres solicitar una salida tardía?`)
                     : t("Your flight leaves in the afternoon. Would you like to request a late check-out?", "Tu vuelo sale por la tarde. ¿Quieres solicitar una salida tardía?")}</span>
               </label>
               {a.lateCheckout.want && (
@@ -1548,9 +1595,23 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
           </div>
           <button type="button" className="arr-add" onClick={() => up((x) => ({ ...x, diet: [...x.diet, { id: rid(), who: "", tags: [], notes: "" }] }))}>+ {t("Add an allergy or diet", "Agregar alergia o dieta")}</button>
 
+          {setup.kitchen === "none" && (
+            <div className="arr-note mt-6">
+              {t(
+                "Meal preparation isn't included at this villa. Your concierge can recommend private chefs and restaurants, just ask in the notes at the end.",
+                "La preparación de comidas no está incluida en esta villa. Tu concierge puede recomendarte chefs privados y restaurantes; pídelo en las notas al final."
+              )}
+            </div>
+          )}
+
+          {mealIncluded(setup, "breakfast") && (<>
           <h2 className="arr-h2" id="arr-breakfast">{t("Breakfast", "Desayuno")}</h2>
+          {chef ? (
+            <p className="arr-p">{t("Breakfast prepared by the chef is included (groceries are charged separately). Choose the mornings and the time; the chef will plan the menu with your preferences below.", "El desayuno preparado por el chef está incluido (la despensa se cobra aparte). Elige las mañanas y la hora; el chef planeará el menú con tus preferencias de abajo.")}</p>
+          ) : (<>
           <p className="arr-p">{t("Breakfast preparation is included (groceries are charged separately). It always comes with fresh fruit, juice, coffee, granola and yogurt. For each morning, choose up to 2 savory and 2 sweet dishes.", "La preparación del desayuno está incluida (la despensa se cobra aparte). Siempre incluye fruta fresca, jugo, café, granola y yogurt. Para cada mañana, elige hasta 2 platillos salados y 2 dulces.")}</p>
           <p className="arr-hint">{t("Tap a photo to choose a dish, or tap “i” to see what it is.", "Toca una foto para elegir un platillo, o toca la “i” para ver de qué se trata.")}</p>
+          </>)}
           {breakfastIdx.length > 0 && (() => {
             const pos = Math.min(bDay, breakfastIdx.length - 1);
             const i = breakfastIdx[pos];
@@ -1566,7 +1627,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                   es={es}
                   status={(k) => {
                     const b = a.meals[breakfastIdx[k]].breakfast;
-                    return !b.on ? "off" : b.savory.length || b.sweet.length ? "done" : "";
+                    return !b.on ? "off" : chef || b.savory.length || b.sweet.length ? "done" : "";
                   }}
                 />
                 <div className="arr-card">
@@ -1612,8 +1673,10 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                   {m.breakfast.on && (
                     <div className="mt-3">
                       <Picker label={t("Time", "Hora")} value={m.breakfast.time} options={TIMES.slice(TIMES.findIndex((o) => o.value === BREAKFAST_EARLIEST), 22)} placeholder="9:00 am" onChange={(v) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, time: v } }))} />
+                      {cook && (<>
                       <DishGrid key={`${m.date}-savory`} sections={savorySections} picks={m.breakfast.savory} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, savory: p } }))} />
                       <DishGrid key={`${m.date}-sweet`} sections={sweetSections} picks={m.breakfast.sweet} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, sweet: p } }))} />
+                      </>)}
                     </div>
                   )}
                   <div className="arr-day-nav">
@@ -1628,11 +1691,37 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
               </>
             );
           })()}
+          </>)}
 
-          <h2 className="arr-h2" id="arr-extra">{t("Lunch & dinner at the villa", "Comida y cena en la villa")}</h2>
-          <p className="arr-p">{t(`Our cook can also prepare lunch or dinner: ${mxn(MEAL_PREP.mxn)} per service for up to ${MEAL_PREP.upToGuests} guests, plus groceries.`, `Nuestro cocinero también puede preparar comida o cena: ${mxn(MEAL_PREP.mxn)} por servicio para hasta ${MEAL_PREP.upToGuests} personas, más la despensa.`)}</p>
-          <YesNo value={a.extraMeals} onChange={(v) => up((x) => ({ ...x, extraMeals: v }))} yes={t("Yes, I'd like that", "Sí, me interesa")} no={t("No, thanks", "No, gracias")} />
-          {a.extraMeals === "yes" && extraIdx.length > 0 && (() => {
+          {(ldIncluded.length > 0 || offerExtra) && (<>
+          <h2 className="arr-h2" id="arr-extra">
+            {ldIncluded.length === 1
+              ? ldIncluded[0] === "lunch" ? t("Lunch at the villa", "Comida en la villa") : t("Dinner at the villa", "Cena en la villa")
+              : t("Lunch & dinner at the villa", "Comida y cena en la villa")}
+          </h2>
+          {ldIncluded.length > 0 && (
+            <p className="arr-p">
+              {t(
+                `${ldIncluded.length === 2 ? "Lunch and dinner" : ldIncluded[0] === "lunch" ? "Lunch" : "Dinner"} preparation by the ${chef ? "chef" : "cook"} is included (groceries are charged separately). ${chef ? "Choose the days and times; the chef will plan the menu." : "Choose the days, times and dishes."}`,
+                `La preparación de ${ldIncluded.length === 2 ? "comida y cena" : ldIncluded[0] === "lunch" ? "la comida" : "la cena"} por ${chef ? "el chef" : "el cocinero"} está incluida (la despensa se cobra aparte). ${chef ? "Elige los días y horarios; el chef planeará el menú." : "Elige los días, horarios y platillos."}`
+              )}
+            </p>
+          )}
+          {offerExtra && (<>
+            <p className="arr-p">
+              {(() => {
+                const other = ldIncluded.length === 1 ? (ldIncluded[0] === "lunch" ? t("dinner", "cena") : t("lunch", "comida")) : t("lunch or dinner", "comida o cena");
+                const who = chef ? t("The chef", "El chef") : ldIncluded.length || mealIncluded(setup, "breakfast") ? t("Our cook", "Nuestro cocinero") : t("A cook", "Un cocinero");
+                const price = extraPrice != null
+                  ? t(`${mxn(extraPrice)} per service`, `${mxn(extraPrice)} por servicio`) + (extraPrice === MEAL_PREP.mxn ? t(` for up to ${MEAL_PREP.upToGuests} guests`, ` para hasta ${MEAL_PREP.upToGuests} personas`) : "")
+                  : t("price to be confirmed by your concierge", "precio por confirmar con tu concierge");
+                return t(`${who} can also prepare ${other}: ${price}, plus groceries.`, `${who} también puede preparar ${other}: ${price}, más la despensa.`);
+              })()}
+            </p>
+            <YesNo value={a.extraMeals} onChange={(v) => up((x) => ({ ...x, extraMeals: v }))} yes={t("Yes, I'd like that", "Sí, me interesa")} no={t("No, thanks", "No, gracias")} />
+          </>)}
+          </>)}
+          {(ldIncluded.length > 0 || (offerExtra && a.extraMeals === "yes")) && extraIdx.length > 0 && (() => {
             const pos = Math.min(lDay, extraIdx.length - 1);
             const i = extraIdx[pos];
             const m = a.meals[i];
@@ -1640,7 +1729,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
             const next = pos < extraIdx.length - 1 ? a.meals[extraIdx[pos + 1]] : null;
             return (
               <div className="mt-4">
-                <p className="arr-hint">{t("For each meal, choose up to 2 of each: starters & sides, salads, main dishes (children's dishes count as main dishes) and desserts.", "Para cada comida o cena, elige hasta 2 de cada uno: entradas y guarniciones, ensaladas, platos fuertes (los platillos para niños cuentan como platos fuertes) y postres.")}</p>
+                {cook && <p className="arr-hint">{t("For each meal, choose up to 2 of each: starters & sides, salads, main dishes (children's dishes count as main dishes) and desserts.", "Para cada comida o cena, elige hasta 2 de cada uno: entradas y guarniciones, ensaladas, platos fuertes (los platillos para niños cuentan como platos fuertes) y postres.")}</p>}
                 <DayTabs
                   days={extraIdx.map((j) => a.meals[j].date)}
                   active={pos}
@@ -1648,7 +1737,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                   es={es}
                   status={(k) => {
                     const mm = a.meals[extraIdx[k]];
-                    return (mm.lunch.on && mm.lunch.dishes.length) || (mm.dinner.on && mm.dinner.dishes.length) ? "done" : "";
+                    return (["lunch", "dinner"] as const).some((ml) => mealOffered(setup, a, ml) && mm[ml].on && (chef || mm[ml].dishes.length)) ? "done" : "";
                   }}
                 />
                 <div className="arr-card">
@@ -1669,16 +1758,19 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
                       {t(`Same as ${fmtDate(prev.date, es)}`, `Igual que el ${fmtDate(prev.date, es)}`)}
                     </button>
                   )}
-                  {(["lunch", "dinner"] as const).map((meal) => (
+                  {(["lunch", "dinner"] as const).filter((meal) => mealOffered(setup, a, meal)).map((meal) => (
                     <div key={meal} className="arr-meal">
                       <label className="arr-toggle">
                         <input type="checkbox" checked={m[meal].on} onChange={(e) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], on: e.target.checked } }))} />
-                        <span>{meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")}</span>
+                        <span>
+                          {meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")}
+                          {mealIncluded(setup, meal) ? ` · ${t("included", "incluida")}` : ""}
+                        </span>
                       </label>
                       {m[meal].on && (
                         <div className="mt-2">
                           <Picker label={t("Time", "Hora")} value={m[meal].time} options={meal === "lunch" ? TIMES.slice(20, 40) : TIMES.slice(44, 64)} placeholder={meal === "lunch" ? "2:00 pm" : "7:30 pm"} onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], time: v } }))} />
-                          <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />
+                          {cook && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
                         </div>
                       )}
                     </div>
@@ -1695,6 +1787,28 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
               </div>
             );
           })()}
+
+          {chef && (<>
+            <h2 className="arr-h2" id="arr-chef">{t("Your menu with the chef", "Tu menú con el chef")}</h2>
+            <p className="arr-p">
+              {t(
+                "Your villa has a professional chef who designs the menu for your group. Tell the chef what you love: cuisines, favorite dishes, how adventurous you'd like it, special dinners or anything to avoid. Allergies and diets go in the section above.",
+                "Tu villa tiene un chef profesional que diseña el menú para tu grupo. Cuéntale lo que les gusta: tipo de cocina, platillos favoritos, qué tan atrevido lo quieren, cenas especiales o lo que prefieren evitar. Las alergias y dietas van en la sección de arriba."
+              )}
+            </p>
+            {setup.menuUrl && (
+              <a className="arr-primary arr-btn-link mb-4" href={setup.menuUrl} target="_blank" rel="noopener noreferrer">
+                {t("See the chef's menu ↗", "Ver el menú del chef ↗")}
+              </a>
+            )}
+            <textarea
+              className="iq-input"
+              rows={5}
+              value={a.chefNotes || ""}
+              placeholder={t("e.g. Mexican seafood one night, a kids' pasta night, lots of fresh fish, no very spicy food…", "ej. una noche de mariscos mexicanos, una noche de pasta para los niños, mucho pescado fresco, nada muy picante…")}
+              onChange={(e) => up((x) => ({ ...x, chefNotes: e.target.value }))}
+            />
+          </>)}
         </section>
       )}
 
@@ -1702,6 +1816,14 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
       {step === 4 && (
         <section>
           <h1 className="arr-h1">{t("Golf carts", "Carritos de golf")}</h1>
+          {!pm ? (
+            <p className="arr-p">
+              {t(
+                "Golf carts aren't needed at this villa. If you'd like help with transportation during your stay, tell your concierge in the notes at the end.",
+                "En esta villa no se necesitan carritos de golf. Si quieres ayuda con transporte durante tu estancia, cuéntale a tu concierge en las notas al final."
+              )}
+            </p>
+          ) : (<>
           <p className="arr-p">
             {t(
               `The easiest way to get around Punta Mita and the town of Punta de Mita. Per day: 4-passenger ${mxn(GOLF_CARTS[season]["4"])} · 6-passenger ${mxn(GOLF_CARTS[season]["6"])}. Driving is at your own risk; damage is charged by the rental company.`,
@@ -1709,16 +1831,21 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
             )}
           </p>
           <div className="arr-note">
-            {t(
-              `Your rental already includes one ${INCLUDED_CART_SEATS}-passenger golf cart. Add carts here only if you'd like extra ones.`,
-              `Tu renta ya incluye un carrito de golf de ${INCLUDED_CART_SEATS} pasajeros. Agrega carritos aquí solo si quieres adicionales.`
-            )}
+            {includedSeats
+              ? t(
+                  `Your rental already includes ${includedCartsText(setup)}. Add carts here only if you'd like extra ones.`,
+                  `Tu renta ya incluye ${includedCartsText(setup, true)}. Agrega carritos aquí solo si quieres adicionales.`
+                )
+              : t(
+                  "Your rental doesn't include a golf cart. You can rent them here for your stay.",
+                  "Tu renta no incluye carrito de golf. Puedes rentarlos aquí para tu estancia."
+                )}
           </div>
           {(() => {
-            const sug = cartSuggestion(counts.total);
+            const sug = cartSuggestion(counts.total, includedSeats);
             if (!sug) return null;
             const seats = a.carts.reduce((n, g) => n + Number(g.size) * g.qty, 0);
-            const enough = INCLUDED_CART_SEATS + seats >= counts.total;
+            const enough = includedSeats + seats >= counts.total;
             if (enough && a.carts.length) return null;
             const label = es
               ? `${sug.qty} carrito${sug.qty > 1 ? "s" : ""} de ${sug.size} pasajeros`
@@ -1727,8 +1854,12 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
               <div className="arr-card mb-4">
                 <p className="arr-p mb-3">
                   {t(
-                    `You're a group of ${counts.total}, so the included cart won't fit everyone. We suggest adding ${label} so you can all get around together.`,
-                    `Son ${counts.total} personas, así que el carrito incluido no alcanza para todos. Te sugerimos agregar ${label} para que puedan moverse todos juntos.`
+                    includedSeats
+                      ? `You're a group of ${counts.total}, so the included ${setup.carts4 + setup.carts6 > 1 ? "carts won't" : "cart won't"} fit everyone. We suggest adding ${label} so you can all get around together.`
+                      : `You're a group of ${counts.total}. We suggest ${label} so you can all get around together.`,
+                    includedSeats
+                      ? `Son ${counts.total} personas, así que ${setup.carts4 + setup.carts6 > 1 ? "los carritos incluidos no alcanzan" : "el carrito incluido no alcanza"} para todos. Te sugerimos agregar ${label} para que puedan moverse todos juntos.`
+                      : `Son ${counts.total} personas. Te sugerimos ${label} para que puedan moverse todos juntos.`
                   )}
                 </p>
                 <button
@@ -1745,7 +1876,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
             {a.carts.map((g) => (
               <div key={g.id} className="arr-card">
                 <div className="flex items-center justify-between">
-                  <p className="arr-card-title">{t("Extra golf cart", "Carrito adicional")}</p>
+                  <p className="arr-card-title">{includedSeats ? t("Extra golf cart", "Carrito adicional") : t("Golf cart", "Carrito de golf")}</p>
                   <button type="button" className="arr-link" onClick={() => up((x) => ({ ...x, carts: x.carts.filter((y) => y.id !== g.id) }))}>{t("Remove", "Quitar")}</button>
                 </div>
                 <div className="arr-yesno">
@@ -1765,6 +1896,7 @@ export default function ArrivalForm({ reservation, menus }: { reservation: Reser
           </div>
           <button type="button" className="arr-add" onClick={() => up((x) => ({ ...x, carts: [...x.carts, { id: rid(), size: "6", qty: 1, from: r.checkIn, to: r.checkOut }] }))}>+ {t("Add a golf cart", "Agregar carrito de golf")}</button>
           {a.carts.length === 0 && <p className="arr-hint">{t("Skip this step if you don't need extra golf carts.", "Salta este paso si no necesitas carritos adicionales.")}</p>}
+          </>)}
         </section>
       )}
 
