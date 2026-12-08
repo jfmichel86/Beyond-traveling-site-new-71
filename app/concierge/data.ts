@@ -1,8 +1,8 @@
 // Server-side helpers for the concierge pages (real data, or sample data when Sanity isn't set up locally).
-import { conciergeReady, getReservationById, listReservations, type PanelReservation } from "@/lib/concierge";
-import { DEMO_PANEL } from "@/lib/conciergeDemo";
+import { conciergeReady, getReservationById, getVillaSetup, listReservations, type PanelReservation, type RememberedSetup } from "@/lib/concierge";
+import { DEMO_PANEL, DEMO_VILLA_SETUPS } from "@/lib/conciergeDemo";
 import { mergeServices, servicesFromAnswers, serviceTotals } from "@/lib/conciergeServices";
-import { fmtDate } from "@/lib/arrival";
+import { fmtDate, needsSetup, villaKey } from "@/lib/arrival";
 
 export const isDemo = () => !conciergeReady();
 
@@ -17,6 +17,12 @@ export async function loadAll(): Promise<PanelReservation[]> {
 export async function loadOne(id: string): Promise<PanelReservation | null> {
   if (isDemo()) return DEMO_PANEL.find((r) => r.id === id) || null;
   return getReservationById(id);
+}
+
+/** The setup last saved for this property, to start the next booking of the same villa with it. */
+export async function loadVillaSetup(villa: string): Promise<RememberedSetup | null> {
+  if (isDemo()) return DEMO_VILLA_SETUPS[villaKey(villa)] || null;
+  return getVillaSetup(villa).catch(() => null);
 }
 
 export const STEP_NAMES = ["Bienvenida", "Tu grupo", "Traslados", "Comidas", "Carritos de golf", "Celebraciones y actividades", "Revisión"];
@@ -55,6 +61,8 @@ export function rowOf(r: PanelReservation) {
     active: t.active,
     total: t.total,
     archived: r.archived,
+    /** Mexican Reserve booking whose included services aren't chosen yet (guide closed). */
+    needsSetup: needsSetup(r),
   };
 }
 export type Row = ReturnType<typeof rowOf>;

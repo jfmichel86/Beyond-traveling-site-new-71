@@ -12,6 +12,8 @@ import {
   type ServiceStatus,
 } from "@/lib/conciergeServices";
 import type { GuideState } from "../data";
+import type { StaySetup } from "@/lib/arrival";
+import SetupCard from "./SetupCard";
 
 const STATUS_STYLE: Record<ServiceStatus, string> = {
   pending: "bg-bt-sand text-[#4A4E55]",
@@ -57,6 +59,8 @@ type Props = {
   initial: { services: ConciergeService[]; generalNotes: string; addVat: boolean };
   /** Services were just built from the guest's answers and aren't saved yet. */
   unsaved: boolean;
+  /** What the rental includes (the guest's guide adapts to it). */
+  setup: { initial: StaySetup; partner: boolean; saved: boolean; submitted: boolean; remembered: string };
   /** Archived: hidden from the lists. Text like "Archivada el 25 nov por ana@…", or "" when active. */
   archived: string;
 };
@@ -264,6 +268,8 @@ export default function ReservationPanel(p: Props) {
           )}
         </div>
       </div>
+
+      <SetupCard id={p.id} demo={p.demo} {...p.setup} />
 
       {/* Info cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">

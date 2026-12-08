@@ -125,6 +125,7 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
               <span className="flex flex-col items-start gap-1">
                 <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${GUIDE_STYLE[r.guide.state]}`}>{r.guide.label}</span>
                 <span className="text-[12px] text-bt-charcoal-light">{r.guide.note}</span>
+                {r.needsSetup && <span className="rounded-full bg-[#F6E0CF] px-2.5 py-1 text-[12px] font-semibold text-[#8A4B12]">Falta elegir lo incluido</span>}
               </span>
               <span className="flex flex-col gap-1.5">
                 <span className="text-[13px]">{r.active ? `${r.confirmed} de ${r.active} confirmados` : "—"}</span>

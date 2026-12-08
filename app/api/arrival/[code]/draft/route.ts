@@ -1,3 +1,4 @@
+import { needsSetup } from "@/lib/arrival";
 // Saves the guest's progress at each step of the arrival guide (not sent yet).
 // POST /api/arrival/<code>/draft  { answers, step, lang }
 import { NextResponse } from "next/server";
@@ -25,6 +26,7 @@ export async function POST(req: Request, { params }: { params: { code: string } 
   try {
     const r = await getReservation(code);
     if (!r) return NextResponse.json({ ok: false }, { status: 404 });
+    if (needsSetup(r)) return NextResponse.json({ ok: false }, { status: 409 });
     await saveDraft(r.id, body.answers, Math.max(0, Math.min(20, Math.round(body.step))), body.lang === "es" ? "es" : "en");
     return NextResponse.json({ ok: true });
   } catch (err) {

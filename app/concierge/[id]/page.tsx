@@ -1,11 +1,11 @@
 import React from "react";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { fmtDate, GROCERY_LATE_FEE, groupCounts, carArrivalWindow, villaArrivalWindow, vehicleName } from "@/lib/arrival";
+import { fmtDate, isPartnerBooking, needsSetup, setupOf, STANDARD_SETUP, GROCERY_LATE_FEE, groupCounts, carArrivalWindow, villaArrivalWindow, vehicleName } from "@/lib/arrival";
 import type { PanelReservation } from "@/lib/concierge";
 import PanelTop from "../PanelTop";
 import ReservationPanel from "./ReservationPanel";
-import { guideState, isDemo, loadOne, nights, peopleText, servicesOf } from "../data";
+import { guideState, isDemo, loadOne, loadVillaSetup, nights, peopleText, servicesOf } from "../data";
 import { daysToArrival, groceryDeadline, isGroceryReminder } from "@/lib/arrivalReminders";
 import { GROCERY_DEADLINE_DAYS } from "@/lib/groceryList";
 
@@ -32,6 +32,9 @@ export default async function ReservationPage({ params }: { params: { id: string
   if (!session) redirect("/concierge/login");
   const r = await loadOne(decodeURIComponent(params.id));
   if (!r) notFound();
+
+  // Mexican Reserve booking not set up yet: start from what was saved last time for this property
+  const remembered = isPartnerBooking(r.id) && !r.setup?.configured ? await loadVillaSetup(r.villa) : null;
 
   const a = r.answers;
   const counts = a ? groupCounts(a.people) : null;
@@ -62,7 +65,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         arrival={arrivalLine(r)}
         guide={g}
         reminders={guideReminders.map((x) => ({ at: fmtDate(x.at.slice(0, 10), true), by: x.by }))}
-        canRemind={!r.submittedAt && !!r.email && !r.archived}
+        canRemind={!r.submittedAt && !!r.email && !r.archived && !needsSetup(r)}
         summary={r.summary}
         grocery={{
           received: r.grocery
@@ -75,6 +78,21 @@ export default async function ReservationPage({ params }: { params: { id: string
           lastReminder: lastGr ? `${fmtDate(lastGr.at.slice(0, 10), true)} (${lastGr.by})` : "",
           canRemind: !r.grocery && !!email && !r.archived && daysToArrival(r) >= 0,
           lateFee: groceryLate && lateFeeMxn ? `Llegó tarde: aplica tarifa de MXN ${lateFeeMxn.toLocaleString("en-US")}` : "",
+        }}
+        setup={{
+          initial: r.setup?.configured
+            ? setupOf(r)
+            : remembered
+              ? { ...STANDARD_SETUP, ...remembered.setup, configured: false }
+              : isPartnerBooking(r.id)
+              ? { ...STANDARD_SETUP, configured: false, carts4: 0, carts6: 0, breakfast: false, extraMeals: false, extraMealsMxn: null }
+              : STANDARD_SETUP,
+          partner: isPartnerBooking(r.id),
+          saved: !!r.setup?.configured,
+          submitted: !!r.submittedAt,
+          remembered: remembered
+            ? `Ya está llenada con lo que se guardó para ${remembered.villa} el ${fmtDate(remembered.updatedAt.slice(0, 10), true)}${remembered.updatedBy ? ` (${remembered.updatedBy})` : ""}. Revisa que siga igual y guarda.`
+            : "",
         }}
         initial={{ services: servicesOf(r), generalNotes: r.generalNotes, addVat: r.addVat }}
         unsaved={!r.services.length && servicesOf(r).length > 0}

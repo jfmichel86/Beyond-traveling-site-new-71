@@ -1,3 +1,4 @@
+import { needsSetup } from "@/lib/arrival";
 // Saves a guest's arrival form on their reservation (private concierge dataset).
 // POST /api/arrival/<code>  { answers }
 import { NextResponse } from "next/server";
@@ -34,6 +35,7 @@ export async function POST(req: Request, { params }: { params: { code: string } 
   try {
     const reservation = await getReservation(code);
     if (!reservation) return NextResponse.json({ ok: false, error: "not-found" }, { status: 404 });
+    if (needsSetup(reservation)) return NextResponse.json({ ok: false, error: "not-ready" }, { status: 409 });
     const summary = summarize(reservation, answers);
     // One row per requested service for the concierge panel (keeps work already done)
     const services = mergeServices(reservation.services || [], servicesFromAnswers(reservation, answers));
