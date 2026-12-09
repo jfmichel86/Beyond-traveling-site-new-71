@@ -385,9 +385,12 @@ export type StaySetup = {
   menuUrl: string;
   /** The property is inside Punta Mita (access cards, gate, golf carts). */
   puntaMita: boolean;
-  /** Check-in from / check-out by, e.g. "3:00 pm" / "11:00 am". */
+  /** Check-in from / check-out by, e.g. "3:00 pm" / "11:00 am" (same for every property; kept for older saves). */
   checkInTime: string;
   checkOutTime: string;
+  /** The property's address and Google Maps link, for the guest's arrival email (properties we don't manage). */
+  address: string;
+  mapsUrl: string;
 };
 
 /** Beyond Traveling's managed villas: what every guide offered before per-rental setups existed. */
@@ -405,6 +408,8 @@ export const STANDARD_SETUP: StaySetup = {
   puntaMita: true,
   checkInTime: CHECK_IN_TIME,
   checkOutTime: CHECK_OUT_TIME,
+  address: "",
+  mapsUrl: "",
 };
 
 /** Flights this long after check-out can ask for a late check-out (2 pm with an 11 am check-out). */

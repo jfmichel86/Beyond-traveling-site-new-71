@@ -21,6 +21,72 @@ const esc = (s: string) =>
 
 type Audience = "concierge" | "guest";
 
+// ─── Guest emails: "concierge letter" layout ────────────────────────────────
+// Gmail sends emails built from big images, photo banners and image buttons to Promotions, where
+// guests miss them. Emails the guest NEEDS use this layout instead: NO images at all; the brand comes
+// from typography and colors (text letterhead, serif headings, a cream "your stay" card, one HTML
+// button), like a hotel confirmation. Same design as the pre-arrival and arrival emails
+// (Payment Reminders library). Keep it image-free.
+
+/** Who signs the concierge emails, e.g. "Paloma Mejía". Empty = "Beyond Traveling Concierge". */
+export const CONCIERGE_SIGNER = "";
+const GOLD_LINE = "#B8863E";
+const RULE = "#E7DCC7";
+const INK = "#2E3238";
+const GREY = "#6B6F76";
+const CONCIERGE_WA = "523316029391";
+const CONCIERGE_WA_SHOW = "+52 33 1602 9391";
+
+/** A plain text link. */
+const a = (href: string, text: string) => `<a href="${esc(href)}" style="color:${NAVY};text-decoration:underline">${esc(text)}</a>`;
+const para = (html: string) => `<p style="margin:0 0 16px;font-family:${SANS};font-size:15px;line-height:1.65;color:${INK}">${html}</p>`;
+const head = (text: string) => `<p style="margin:0 0 14px;font-family:${SERIF};font-size:22px;line-height:1.3;color:${NAVY}">${esc(text)}</p>`;
+/** The cream "your stay" card: title, subtitle and optional rows [label, valueHtml]. */
+const card = (title: string, sub: string, rows: [string, string][] = []) => {
+  const r = rows
+    .map(
+      ([k, v]) => `<tr><td style="padding:7px 0;border-top:1px solid ${RULE};font-family:${SANS};font-size:12px;letter-spacing:.5px;text-transform:uppercase;color:${GREY};width:38%;vertical-align:top">${esc(k)}</td>
+      <td style="padding:7px 0;border-top:1px solid ${RULE};font-family:${SANS};font-size:14px;line-height:1.5;color:${INK}">${v}</td></tr>`
+    )
+    .join("");
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:6px 0 22px;background:${CREAM};border-left:3px solid ${GOLD_LINE}"><tr><td style="padding:16px 20px 12px">
+    <p style="margin:0;font-family:${SERIF};font-size:19px;color:${NAVY}">${esc(title)}</p>
+    ${sub ? `<p style="margin:3px 0 ${r ? 10 : 2}px;font-family:${SANS};font-size:14px;color:${INK}">${sub}</p>` : ""}
+    ${r ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${r}</table>` : ""}
+  </td></tr></table>`;
+};
+/** One button, built in HTML (not an image). */
+const htmlButton = (href: string, text: string) =>
+  `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:4px 0 22px"><tr><td bgcolor="${NAVY}" style="background:${NAVY};border-radius:2px">
+    <a href="${esc(href)}" style="display:inline-block;padding:13px 26px;font-family:${SANS};font-size:14px;font-weight:bold;letter-spacing:.5px;color:#ffffff;text-decoration:none">${esc(text)}</a>
+  </td></tr></table>`;
+
+/** The message without its "Hi Name, " opening (the greeting is shown as a heading), first letter capitalized. */
+const noGreeting = (text: string) => {
+  const rest = text.replace(/^(Hi|Hola) [^,]*, /, "");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+};
+
+function letter(o: { lang: "en" | "es"; preheader: string; body: string }): string {
+  const sign = CONCIERGE_SIGNER
+    ? `<span style="font-family:${SERIF};font-size:16px;color:${NAVY}">${esc(CONCIERGE_SIGNER)}</span><br>Concierge · Beyond Traveling`
+    : `<span style="font-family:${SERIF};font-size:16px;color:${NAVY}">Beyond Traveling Concierge</span>`;
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light"></head>
+<body style="margin:0;padding:0;background:#ffffff">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">${esc(o.preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#ffffff"><tr><td align="center" style="padding:24px 14px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:580px"><tr><td style="text-align:left">
+  <p style="margin:0;font-family:${SERIF};font-size:15px;letter-spacing:4px;color:${NAVY}">BEYOND TRAVELING</p>
+  <p style="margin:3px 0 0;font-family:${SANS};font-size:10px;letter-spacing:3px;color:${GOLD_TEXT}">CONCIERGE · PUNTA MITA</p>
+  <div style="width:44px;height:2px;background:${GOLD_LINE};margin:14px 0 26px;line-height:2px;font-size:0">&nbsp;</div>
+  ${o.body}
+  <p style="margin:26px 0 0;font-family:${SANS};font-size:13px;line-height:1.7;color:${GREY}">${sign}<br>
+    WhatsApp ${a(`https://wa.me/${CONCIERGE_WA}`, CONCIERGE_WA_SHOW)}<br>concierge@beyondtravelingmx.com</p>
+</td></tr></table>
+</td></tr></table>
+</body></html>`;
+}
+
 export function renderArrivalEmail(
   it: Itinerary,
   o: { audience: Audience; link: string; guestName: string; bookingId?: string }
@@ -28,6 +94,34 @@ export function renderArrivalEmail(
   const es = it.lang === "es";
   const t = (en: string, esText: string) => (es ? esText : en);
   const first = (o.guestName || "").trim().split(/\s+/)[0] || "";
+
+  if (o.audience === "guest") {
+    const sec = it.sections
+      .map(
+        (x) =>
+          `<p style="margin:18px 0 4px;font-family:${SANS};font-size:11px;letter-spacing:2px;text-transform:uppercase;color:${GOLD_TEXT}">${esc(x.title)}${x.note ? ` <span style="text-transform:none;letter-spacing:0;color:${GREY}">· ${esc(x.note)}</span>` : ""}</p>` +
+          x.items.map((i) => `<div style="margin:0;padding:6px 0;border-bottom:1px solid ${RULE};font-family:${SANS};font-size:14px;line-height:1.5;color:${INK}">${esc(i)}</div>`).join("")
+      )
+      .join("");
+    return letter({
+      lang: it.lang,
+      preheader: t("A copy of your arrival guide", "Una copia de tu guía de llegada"),
+      body:
+        head(t(`Thank you, ${first}`, `¡Gracias, ${first}!`)) +
+        para(
+          esc(
+            t(
+              "We received your arrival guide. Below is a copy of everything you sent. Your concierge will check availability and prepare your itinerary.",
+              "Recibimos tu guía de llegada. Abajo tienes una copia de todo lo que nos enviaste. Tu concierge revisará la disponibilidad y preparará tu itinerario."
+            )
+          )
+        ) +
+        card(it.stay.villa, esc(it.stay.dates), it.guest.map((g) => [g.label, esc(g.value)] as [string, string])) +
+        htmlButton(o.link, t("Review or change my answers", "Revisar o cambiar mis respuestas")) +
+        sec +
+        `<p style="margin:18px 0 0;font-family:${SANS};font-size:13px;color:${GREY}">${esc(it.confirmedBy.label)}: ${esc(it.confirmedBy.value)}</p>`,
+    });
+  }
 
   const title =
     o.audience === "concierge" ? "Arrival guide received" : t("Your arrival guide", "Tu guía de llegada");
@@ -96,7 +190,7 @@ export function renderArrivalEmail(
     <tr><td style="background:${CREAM};padding:18px 32px;border-top:1px solid ${SAND}">
       <p style="margin:0;font:12px/1.6 ${SANS};color:${MUTED};text-align:center">
         Beyond Traveling Concierge · Punta Mita, Nayarit<br>
-        ${o.audience === "guest" ? esc(t("Questions? Just reply to this email.", "¿Preguntas? Solo responde a este correo.")) : "concierge@beyondtravelingmx.com"}
+        concierge@beyondtravelingmx.com
       </p>
     </td></tr>
   </table>
@@ -134,45 +228,26 @@ export function renderReminderEmail(o: {
   const body =
     o.kind === "incomplete"
       ? t(
-          `Hi ${first}, you started your arrival guide for ${o.villa} but haven't sent it yet. Your answers are saved: open the link to continue right where you left off. It only takes a few minutes.`,
-          `Hola ${first}, empezaste tu guía de llegada para ${o.villa} pero todavía no la envías. Tus respuestas están guardadas: abre el enlace para continuar donde te quedaste. Solo toma unos minutos.`
+          `Hi ${first}, you started your arrival guide for ${o.villa} but haven't sent it yet. Your answers are saved: use the button below to continue right where you left off. It only takes a few minutes.`,
+          `Hola ${first}, empezaste tu guía de llegada para ${o.villa} pero todavía no la envías. Tus respuestas están guardadas: usa el botón de abajo para continuar donde te quedaste. Solo toma unos minutos.`
         )
       : t(
           `Hi ${first}, your stay at ${o.villa} is ${when}. Please fill in your arrival guide so we can prepare everything: your group, flights, meals, golf carts and anything you'd like to book. It takes about 5 minutes.`,
           `Hola ${first}, tu estancia en ${o.villa} es ${when}. Llena tu guía de llegada para que preparemos todo: tu grupo, vuelos, comidas, carritos de golf y lo que quieras reservar. Toma unos 5 minutos.`
         );
-  const button = o.kind === "incomplete" ? t("Continue my arrival guide", "Continuar mi guía de llegada") : t("Fill in my arrival guide", "Llenar mi guía de llegada");
-
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
-<body style="margin:0;padding:0;background:${CREAM}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM}">
-<tr><td align="center" style="padding:24px 12px">
-  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid ${SAND}">
-    <tr><td style="background:${NAVY};padding:28px 32px">
-      <p style="margin:0;font:600 11px/1.4 ${SANS};letter-spacing:3px;color:${GOLD}">BEYOND TRAVELING</p>
-      <p style="margin:10px 0 0;font:normal 28px/1.2 ${SERIF};color:#ffffff">${esc(title)}</p>
-    </td></tr>
-    <tr><td style="padding:26px 32px 0">
-      <p style="margin:0;font:15px/1.6 ${SANS};color:${TEXT}">${esc(body)}</p>
-    </td></tr>
-    <tr><td style="padding:20px 32px 0">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM}">
-        <tr><td style="padding:14px 18px">
-          <p style="margin:0;font:normal 20px/1.25 ${SERIF};color:${NAVY}">${esc(o.villa)}</p>
-          <p style="margin:2px 0 0;font:14px/1.5 ${SANS};color:${TEXT}">${esc(o.dates)}</p>
-        </td></tr>
-      </table>
-    </td></tr>
-    <tr><td align="center" style="padding:28px 32px 30px">
-      <a href="${esc(o.link)}" style="display:inline-block;background:${NAVY};color:#ffffff;text-decoration:none;font:600 13px/1 ${SANS};letter-spacing:2px;text-transform:uppercase;padding:15px 26px">${esc(button)}</a>
-    </td></tr>
-    <tr><td style="background:${CREAM};padding:18px 32px;border-top:1px solid ${SAND}">
-      <p style="margin:0;font:12px/1.6 ${SANS};color:${MUTED};text-align:center">Beyond Traveling Concierge · Punta Mita, Nayarit<br>${esc(t("Questions? Just reply to this email.", "¿Preguntas? Solo responde a este correo."))}</p>
-    </td></tr>
-  </table>
-</td></tr></table>
-</body></html>`;
-  const text = `${title}\n\n${body}\n\n${o.villa} · ${o.dates}\n\n${button}: ${o.link}`;
+  const buttonText = o.kind === "incomplete" ? t("Continue my arrival guide", "Continuar mi guía de llegada") : t("Fill in my arrival guide", "Llenar mi guía de llegada");
+  const btn = htmlButton;
+  const html = letter({
+    lang: o.lang,
+    preheader: `${o.villa} · ${o.dates}`,
+    body:
+      head(t(`Hi ${first},`, `Hola ${first}:`)) +
+      para(esc(noGreeting(body))) +
+      card(o.villa, esc(o.dates)) +
+      btn(o.link, buttonText) +
+      para(esc(t("If you have any questions, just reply to this email.", "Si tienes alguna pregunta, solo responde a este correo."))),
+  });
+  const text = `${title}\n\n${body}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
   return { html, text };
 }
 
@@ -267,7 +342,8 @@ export function renderGroceryReminderEmail(o: {
         `Hi ${first}, you asked us to stock ${o.villa} before you arrive. To have everything ready, we need your grocery list by ${o.deadline}. Pick what you'd like and send it in a couple of minutes.`,
         `Hola ${first}, nos pediste llenar la despensa de ${o.villa} antes de tu llegada. Para tener todo listo, necesitamos tu lista a más tardar el ${o.deadline}. Elige lo que quieras y mándala en un par de minutos.`
       );
-  const button = t("Choose my groceries", "Elegir mi despensa");
+  const buttonText = t("Choose my groceries", "Elegir mi despensa");
+  const btnG = htmlButton;
   const n = (x: number) => x.toLocaleString("en-US");
   const feeNote = !o.fee
     ? ""
@@ -281,41 +357,17 @@ export function renderGroceryReminderEmail(o: {
           `Como ya faltan menos de 5 días para tu llegada, la tarifa de compras es de MXN ${n(o.fee.late)} en lugar de MXN ${n(o.fee.normal)} (más el ${o.fee.pct}% de los tickets).`
         );
 
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
-<body style="margin:0;padding:0;background:${CREAM}">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM}">
-<tr><td align="center" style="padding:24px 12px">
-  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid ${SAND}">
-    <tr><td style="background:${NAVY};padding:28px 32px">
-      <p style="margin:0;font:600 11px/1.4 ${SANS};letter-spacing:3px;color:${GOLD}">BEYOND TRAVELING</p>
-      <p style="margin:10px 0 0;font:normal 28px/1.2 ${SERIF};color:#ffffff">${esc(title)}</p>
-    </td></tr>
-    <tr><td style="padding:26px 32px 0">
-      <p style="margin:0;font:15px/1.6 ${SANS};color:${TEXT}">${esc(body)}</p>
-    </td></tr>
-    ${feeNote ? `<tr><td style="padding:18px 32px 0">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFF6E5;border-left:3px solid ${GOLD}">
-        <tr><td style="padding:12px 16px;font:600 14px/1.55 ${SANS};color:#6B4A12">${esc(feeNote)}</td></tr>
-      </table>
-    </td></tr>` : ""}
-    <tr><td style="padding:20px 32px 0">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM}">
-        <tr><td style="padding:14px 18px">
-          <p style="margin:0;font:normal 20px/1.25 ${SERIF};color:${NAVY}">${esc(o.villa)}</p>
-          <p style="margin:2px 0 0;font:14px/1.5 ${SANS};color:${TEXT}">${esc(o.dates)}</p>
-          ${o.late ? "" : `<p style="margin:8px 0 0;font:600 13px/1.5 ${SANS};color:${GOLD_TEXT}">${esc(t(`Send it by ${o.deadline}`, `Envíala a más tardar el ${o.deadline}`))}</p>`}
-        </td></tr>
-      </table>
-    </td></tr>
-    <tr><td align="center" style="padding:28px 32px 30px">
-      <a href="${esc(o.link)}" style="display:inline-block;background:${NAVY};color:#ffffff;text-decoration:none;font:600 13px/1 ${SANS};letter-spacing:2px;text-transform:uppercase;padding:15px 26px">${esc(button)}</a>
-    </td></tr>
-    <tr><td style="background:${CREAM};padding:18px 32px;border-top:1px solid ${SAND}">
-      <p style="margin:0;font:12px/1.6 ${SANS};color:${MUTED};text-align:center">Beyond Traveling Concierge · Punta Mita, Nayarit<br>${esc(t("Changed your mind about groceries? Just reply to this email.", "¿Ya no quieres el servicio de despensa? Solo responde a este correo."))}</p>
-    </td></tr>
-  </table>
-</td></tr></table>
-</body></html>`;
-  const text = `${title}\n\n${body}${feeNote ? `\n\n${feeNote}` : ""}\n\n${o.villa} · ${o.dates}\n\n${button}: ${o.link}`;
+  const html = letter({
+    lang: o.lang,
+    preheader: o.late ? `${o.villa} · ${o.dates}` : t(`Send it by ${o.deadline}`, `Envíala a más tardar el ${o.deadline}`),
+    body:
+      head(t(`Hi ${first},`, `Hola ${first}:`)) +
+      para(esc(noGreeting(body))) +
+      card(o.villa, esc(o.dates), o.late ? [] : [[t("Send it by", "Envíala antes del"), esc(o.deadline)]]) +
+      (feeNote ? para(`<b style="color:${NAVY}">${esc(feeNote)}</b>`) : "") +
+      btnG(o.link, buttonText) +
+      para(esc(t("Changed your mind about groceries? Just reply to this email.", "¿Ya no quieres el servicio de despensa? Solo responde a este correo."))),
+  });
+  const text = `${title}\n\n${body}${feeNote ? `\n\n${feeNote}` : ""}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
   return { html, text };
 }
