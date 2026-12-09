@@ -117,6 +117,16 @@ const TIMES = (() => {
   return out;
 })();
 
+// ── An optional note for the chef about one day (chef villas) ─────────────
+function DayNote({ label, value, placeholder, onChange }: { label: string; value: string; placeholder: string; onChange: (v: string) => void }) {
+  return (
+    <div className="arr-daynote">
+      <span className="iq-label">{label}</span>
+      <input className="iq-input" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
 // ── A dropdown in the site's own style (same as the villa pages) ──────────
 function Picker({
   value,
@@ -579,6 +589,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const setup = setupOf(r);
   const cook = setup.kitchen === "cook";
   const chef = setup.kitchen === "chef";
+
   const pm = setup.puntaMita;
   const includedSeats = cartSeats(setup);
   const ldIncluded = (["lunch", "dinner"] as const).filter((m) => mealIncluded(setup, m));
@@ -638,6 +649,32 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     setA((x) => fn(x));
     setError("");
     setStepError("");
+  };
+
+  // A day's note for the chef is kept as its own line in chefNotes ("dom 27 de dic · comida y cena: …"),
+  // so it reaches the review, the itinerary and the concierge with the rest of the chef notes.
+  const dayNoteKey = (date: string, part: "b" | "ld") =>
+    `${fmtDate(date, es)} · ${part === "b" ? t("breakfast", "desayuno") : t("lunch & dinner", "comida y cena")}: `;
+  const dayNote = (date: string, part: "b" | "ld") => {
+    const k = dayNoteKey(date, part);
+    const line = (a.chefNotes || "").split("\n").find((l) => l.startsWith(k));
+    return line ? line.slice(k.length) : "";
+  };
+  const setDayNote = (date: string, part: "b" | "ld", v: string) => {
+    const k = dayNoteKey(date, part);
+    const text = v.replace(/\n/g, " ");
+    up((x) => {
+      const lines = (x.chefNotes || "").split("\n");
+      const at = lines.findIndex((l) => l.startsWith(k));
+      if (at >= 0) {
+        if (text) lines[at] = k + text;
+        else lines.splice(at, 1);
+      } else if (text) {
+        while (lines.length && !lines[lines.length - 1].trim()) lines.pop();
+        lines.push(k + text);
+      }
+      return { ...x, chefNotes: lines.join("\n") };
+    });
   };
 
   const counts = groupCounts(a.people);
@@ -1607,6 +1644,36 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           </div>
           <button type="button" className="arr-add" onClick={() => up((x) => ({ ...x, diet: [...x.diet, { id: rid(), who: "", tags: [], notes: "" }] }))}>+ {t("Add an allergy or diet", "Agregar alergia o dieta")}</button>
 
+          {chef && (<>
+            <h2 className="arr-h2" id="arr-chef">{t("Your menu with the chef", "Tu menú con el chef")}</h2>
+            <p className="arr-p">
+              {t(
+                "Your villa has a professional chef who designs the menu for your group, so you don't pick dishes. This is how it works:",
+                "Tu villa tiene un chef profesional que diseña el menú para tu grupo, así que no tienes que elegir platillos. Así funciona:"
+              )}
+            </p>
+            <ol className="arr-howto">
+              <li><strong>{t("Tell the chef what you like", "Cuéntale al chef qué les gusta")}</strong>{t(" in the box below.", " en el recuadro de aquí abajo.")}</li>
+              <li><strong>{t("Choose the days and times", "Elige los días y horarios")}</strong>{t(" of each meal further down. You can add a note for a specific day there too.", " de cada comida más abajo. Ahí también puedes dejar una nota para un día en especial.")}</li>
+              <li><strong>{t("The chef plans the menu", "El chef planea el menú")}</strong>{t(" with your tastes, allergies and diets.", " con sus gustos, alergias y dietas.")}</li>
+            </ol>
+            {setup.menuUrl && (
+              <a className="arr-primary arr-btn-link mb-4" href={setup.menuUrl} target="_blank" rel="noopener noreferrer">
+                {t("See the chef's menu for ideas ↗", "Ver el menú del chef para inspirarte ↗")}
+              </a>
+            )}
+            <label className="iq-label" htmlFor="arr-chef-notes">{t("What does your group like?", "¿Qué le gusta a tu grupo?")}</label>
+            <textarea
+              id="arr-chef-notes"
+              className="iq-input"
+              rows={4}
+              value={a.chefNotes || ""}
+              placeholder={t("e.g. Mexican seafood, lots of fresh fish, a pasta night for the kids, nothing too spicy…", "ej. mariscos mexicanos, mucho pescado fresco, una noche de pasta para los niños, nada muy picante…")}
+              onChange={(e) => up((x) => ({ ...x, chefNotes: e.target.value }))}
+            />
+            <p className="arr-hint">{t("Optional. You can leave it blank and the chef will suggest a menu.", "Opcional. Si lo dejas en blanco, el chef te propondrá un menú.")}</p>
+          </>)}
+
           {setup.kitchen === "none" && (
             <div className="arr-note mt-6">
               {t(
@@ -1619,7 +1686,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           {mealIncluded(setup, "breakfast") && (<>
           <h2 className="arr-h2" id="arr-breakfast">{t("Breakfast", "Desayuno")}</h2>
           {chef ? (
-            <p className="arr-p">{t("Breakfast prepared by the chef is included (groceries are charged separately). Choose the mornings and the time; the chef will plan the menu with your preferences below.", "El desayuno preparado por el chef está incluido (la despensa se cobra aparte). Elige las mañanas y la hora; el chef planeará el menú con tus preferencias de abajo.")}</p>
+            <p className="arr-p">{t("Breakfast prepared by the chef is included (groceries are charged separately). Just choose the mornings and the time; the chef plans the menu.", "El desayuno preparado por el chef está incluido (la despensa se cobra aparte). Solo elige las mañanas y la hora; el chef planea el menú.")}</p>
           ) : (<>
           <p className="arr-p">{t("Breakfast preparation is included (groceries are charged separately). It always comes with fresh fruit, juice, coffee, granola and yogurt. For each morning, choose up to 2 savory and 2 sweet dishes.", "La preparación del desayuno está incluida (la despensa se cobra aparte). Siempre incluye fruta fresca, jugo, café, granola y yogurt. Para cada mañana, elige hasta 2 platillos salados y 2 dulces.")}</p>
           <p className="arr-hint">{t("Tap a photo to choose a dish, or tap “i” to see what it is.", "Toca una foto para elegir un platillo, o toca la “i” para ver de qué se trata.")}</p>
@@ -1689,6 +1756,14 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       <DishGrid key={`${m.date}-savory`} sections={savorySections} picks={m.breakfast.savory} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, savory: p } }))} />
                       <DishGrid key={`${m.date}-sweet`} sections={sweetSections} picks={m.breakfast.sweet} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, sweet: p } }))} />
                       </>)}
+                      {chef && (
+                        <DayNote
+                          label={t("Note for the chef (optional)", "Nota para el chef (opcional)")}
+                          value={dayNote(m.date, "b")}
+                          placeholder={t("e.g. something light, chilaquiles, early breakfast before golf…", "ej. algo ligero, chilaquiles, desayuno temprano antes del golf…")}
+                          onChange={(v) => setDayNote(m.date, "b", v)}
+                        />
+                      )}
                     </div>
                   )}
                   <div className="arr-day-nav">
@@ -1714,8 +1789,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           {ldIncluded.length > 0 && (
             <p className="arr-p">
               {t(
-                `${ldIncluded.length === 2 ? "Lunch and dinner" : ldIncluded[0] === "lunch" ? "Lunch" : "Dinner"} preparation by the ${chef ? "chef" : "cook"} is included (groceries are charged separately). ${chef ? "Choose the days and times; the chef will plan the menu." : "Choose the days, times and dishes."}`,
-                `La preparación de ${ldIncluded.length === 2 ? "comida y cena" : ldIncluded[0] === "lunch" ? "la comida" : "la cena"} por ${chef ? "el chef" : "el cocinero"} está incluida (la despensa se cobra aparte). ${chef ? "Elige los días y horarios; el chef planeará el menú." : "Elige los días, horarios y platillos."}`
+                `${ldIncluded.length === 2 ? "Lunch and dinner" : ldIncluded[0] === "lunch" ? "Lunch" : "Dinner"} preparation by the ${chef ? "chef" : "cook"} is included (groceries are charged separately). ${chef ? "Just choose the days and times; the chef plans the menu." : "Choose the days, times and dishes."}`,
+                `La preparación de ${ldIncluded.length === 2 ? "comida y cena" : ldIncluded[0] === "lunch" ? "la comida" : "la cena"} por ${chef ? "el chef" : "el cocinero"} está incluida (la despensa se cobra aparte). ${chef ? "Solo elige los días y horarios; el chef planea el menú." : "Elige los días, horarios y platillos."}`
               )}
             </p>
           )}
@@ -1787,6 +1862,14 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       )}
                     </div>
                   ))}
+                  {chef && (m.lunch.on || m.dinner.on) && (
+                    <DayNote
+                      label={t("Note for the chef (optional)", "Nota para el chef (opcional)")}
+                      value={dayNote(m.date, "ld")}
+                      placeholder={t("e.g. birthday dinner, seafood night, something simple for the kids…", "ej. cena de cumpleaños, noche de mariscos, algo sencillo para los niños…")}
+                      onChange={(v) => setDayNote(m.date, "ld", v)}
+                    />
+                  )}
                   <div className="arr-day-nav">
                     {prev ? (
                       <button type="button" className="arr-day-nav-btn" onClick={() => goDay(setLDay, pos - 1, "arr-extra")}>← {fmtDate(prev.date, es)}</button>
@@ -1800,27 +1883,6 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             );
           })()}
 
-          {chef && (<>
-            <h2 className="arr-h2" id="arr-chef">{t("Your menu with the chef", "Tu menú con el chef")}</h2>
-            <p className="arr-p">
-              {t(
-                "Your villa has a professional chef who designs the menu for your group. Tell the chef what you love: cuisines, favorite dishes, how adventurous you'd like it, special dinners or anything to avoid. Allergies and diets go in the section above.",
-                "Tu villa tiene un chef profesional que diseña el menú para tu grupo. Cuéntale lo que les gusta: tipo de cocina, platillos favoritos, qué tan atrevido lo quieren, cenas especiales o lo que prefieren evitar. Las alergias y dietas van en la sección de arriba."
-              )}
-            </p>
-            {setup.menuUrl && (
-              <a className="arr-primary arr-btn-link mb-4" href={setup.menuUrl} target="_blank" rel="noopener noreferrer">
-                {t("See the chef's menu ↗", "Ver el menú del chef ↗")}
-              </a>
-            )}
-            <textarea
-              className="iq-input"
-              rows={5}
-              value={a.chefNotes || ""}
-              placeholder={t("e.g. Mexican seafood one night, a kids' pasta night, lots of fresh fish, no very spicy food…", "ej. una noche de mariscos mexicanos, una noche de pasta para los niños, mucho pescado fresco, nada muy picante…")}
-              onChange={(e) => up((x) => ({ ...x, chefNotes: e.target.value }))}
-            />
-          </>)}
         </section>
       )}
 

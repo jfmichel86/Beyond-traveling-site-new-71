@@ -305,3 +305,12 @@
 
 /* Welcome step: the rented property's main photo (from Sanity) */
 .mr-villa .arr-photo { position: relative; width: 100%; aspect-ratio: 16 / 9; margin: 0 0 24px; overflow: hidden; border-radius: 2px; background: var(--sand); }
+
+/* Chef villas: how the menu works + a note per day */
+.mr-villa .arr-howto { list-style: none; counter-reset: howto; margin: 0 0 20px; padding: 16px 18px; background: var(--cream); border-left: 2px solid var(--gold); }
+.mr-villa .arr-howto li { counter-increment: howto; position: relative; padding-left: 34px; font-family: var(--font-inter, Inter), sans-serif; font-size: 14.5px; line-height: 1.6; color: var(--charcoal); }
+.mr-villa .arr-howto li + li { margin-top: 10px; }
+.mr-villa .arr-howto li::before { content: counter(howto); position: absolute; left: 0; top: 1px; width: 22px; height: 22px; border-radius: 50%; background: var(--deep-ocean); color: var(--white); font-size: 12px; font-weight: 500; display: flex; align-items: center; justify-content: center; }
+.mr-villa .arr-howto strong { font-weight: 600; color: var(--deep-ocean); }
+.mr-villa .arr-daynote { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--sand); }
+.mr-villa .arr-daynote .iq-label { display: block; margin-bottom: 6px; }
