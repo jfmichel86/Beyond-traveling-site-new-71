@@ -18,7 +18,7 @@ export const metadata = {
   openGraph: {
     title: "Your Arrival Guide | Beyond Traveling",
     description: "A few short steps so we can prepare everything for your arrival in Punta Mita.",
-    images: [{ url: "/groceries/groceries-preview.jpg", width: 1200, height: 630 }],
+    images: [{ url: "/arrival/og-arrival.jpg", width: 1200, height: 630 }],
   },
 };
 
