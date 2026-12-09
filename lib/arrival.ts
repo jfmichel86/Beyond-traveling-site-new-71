@@ -639,7 +639,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }
   add(t("Meals", "Comidas"), mealLines, chef ? t("prepared by the chef", "preparadas por el chef") : undefined);
-  if (chef && a.chefNotes?.trim()) add(t("For the chef", "Para el chef"), [a.chefNotes.trim()]);
+  if (chef && a.chefNotes?.trim()) add(t("For the chef", "Para el chef"), a.chefNotes.split("\n").map((l) => l.trim()).filter(Boolean));
 
   // Extras
   add(
