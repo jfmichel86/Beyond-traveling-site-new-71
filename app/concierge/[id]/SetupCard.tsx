@@ -22,17 +22,7 @@ type Props = {
   remembered: string;
 };
 
-/** Half-hour times from h1 to h2 (24 h), as "3:00 pm". */
-const timesBetween = (h1: number, h2: number) => {
-  const out: string[] = [];
-  for (let m = h1 * 60; m <= h2 * 60; m += 30) {
-    const h = Math.floor(m / 60);
-    out.push(`${((h + 11) % 12) + 1}:${m % 60 ? "30" : "00"} ${h >= 12 ? "pm" : "am"}`);
-  }
-  return out;
-};
-const CHECK_IN_TIMES = timesBetween(12, 19);
-const CHECK_OUT_TIMES = timesBetween(8, 14);
+
 
 const label = "text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text";
 const chip = (on: boolean, disabled = false) =>
@@ -57,7 +47,7 @@ export function setupSummary(s: StaySetup): string {
     s.puntaMita ? (s.carts4 + s.carts6 === 0 ? "sin carrito" : [s.carts6 ? `${s.carts6} carrito${s.carts6 > 1 ? "s" : ""} de 6` : "", s.carts4 ? `${s.carts4} carrito${s.carts4 > 1 ? "s" : ""} de 4` : ""].filter(Boolean).join(" + ")) : "",
     s.kitchen === "none" ? "sin cocinero" : `${s.kitchen === "chef" ? "chef profesional" : "cocinero(a)"}: ${meals.length ? meals.join(", ") : "ninguna comida incluida"}`,
     s.kitchen !== "none" && s.extraMeals ? "comidas extra con costo" : "",
-    `entrada ${s.checkInTime} · salida ${s.checkOutTime}`,
+    s.address ? `📍 ${s.address}` : "",
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -65,7 +55,7 @@ export function setupSummary(s: StaySetup): string {
 export default function SetupCard(p: Props) {
   const [s, setS] = useState<StaySetup>(p.initial);
   const [price, setPrice] = useState(p.initial.extraMealsMxn != null ? String(p.initial.extraMealsMxn) : "");
-  const [state, setState] = useState<"idle" | "saving" | "saved" | "error" | "bad-url">("idle");
+  const [state, setState] = useState<"idle" | "saving" | "saved" | "error" | "bad-url" | "need-address" | "bad-maps">("idle");
   const [open, setOpen] = useState(p.partner && !p.saved);
   const router = useRouter();
   const set = (c: Partial<StaySetup>) => {
@@ -76,6 +66,8 @@ export default function SetupCard(p: Props) {
 
   const save = async () => {
     if (s.menuUrl.trim() && !/^https:\/\//i.test(s.menuUrl.trim())) return setState("bad-url");
+    if (s.mapsUrl.trim() && !/^https:\/\//i.test(s.mapsUrl.trim())) return setState("bad-maps");
+    if (p.partner && (!s.address.trim() || !s.mapsUrl.trim())) return setState("need-address");
     if (p.submitted && !window.confirm("El huésped ya envió su guía. Si cambias lo incluido, revisa con él las comidas o carritos que ya pidió. ¿Guardar?")) return;
     setState("saving");
     const n = parseFloat(price.replace(/[^0-9.]/g, ""));
@@ -83,7 +75,7 @@ export default function SetupCard(p: Props) {
       const res = await fetch(`/api/concierge/reservations/${encodeURIComponent(p.id)}/setup`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...s, menuUrl: s.menuUrl.trim(), extraMealsMxn: Number.isFinite(n) && n > 0 ? n : null }),
+        body: JSON.stringify({ ...s, menuUrl: s.menuUrl.trim(), address: s.address.trim(), mapsUrl: s.mapsUrl.trim(), extraMealsMxn: Number.isFinite(n) && n > 0 ? n : null }),
       });
       if (res.status === 401) {
         window.location.href = "/concierge/login";
@@ -196,23 +188,26 @@ export default function SetupCard(p: Props) {
             )}
           </div>
 
-          <div className="flex flex-col gap-2">
-            <span className={label}>Horario de entrada y salida</span>
-            <div className="flex flex-wrap items-center gap-3 text-[13px]">
-              {([["checkInTime", "Entrada desde", CHECK_IN_TIMES], ["checkOutTime", "Salida a más tardar", CHECK_OUT_TIMES]] as const).map(([k, l, list]) => (
-                <label key={k} className="flex items-center gap-2">
-                  {l}
-                  <select
-                    className="min-h-[40px] border border-bt-sand-dark bg-white px-2 text-[14px]"
-                    value={s[k]}
-                    onChange={(e) => set({ [k]: e.target.value } as Partial<StaySetup>)}
-                  >
-                    {(list.includes(s[k]) ? list : [s[k], ...list]).map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
-                </label>
-              ))}
+          <div className="flex flex-col gap-2 md:col-span-2">
+            <span className={label}>Ubicación para el huésped{p.partner ? " (obligatoria)" : " (opcional)"}</span>
+            <div className="grid gap-3 md:grid-cols-2">
+              <input
+                className="min-h-[40px] border border-bt-sand-dark px-3 text-[14px]"
+                value={s.address}
+                placeholder="Dirección, ej. Kupuri 29, Kupuri, 63734 Punta Mita, Nay."
+                onChange={(e) => set({ address: e.target.value })}
+              />
+              <input
+                className="min-h-[40px] border border-bt-sand-dark px-3 text-[14px]"
+                value={s.mapsUrl}
+                placeholder="Link de Google Maps (https://maps.app.goo.gl/…)"
+                onChange={(e) => set({ mapsUrl: e.target.value })}
+              />
             </div>
-            <span className="text-[12.5px] text-bt-charcoal-light">La guía los muestra y ofrece salida tardía con vuelos 3 h después de la salida.</span>
+            <span className="text-[12.5px] text-bt-charcoal-light">
+              Va en el correo de llegada que recibe el huésped 2 días antes. Para el link: en Google Maps busca la villa → Compartir → Copiar vínculo. Se guarda para las siguientes rentas de esta propiedad.
+              {!p.partner && " En las villas administradas no hace falta: ya tienen su dirección."}
+            </span>
           </div>
 
           {s.kitchen === "chef" && (
@@ -248,7 +243,7 @@ export default function SetupCard(p: Props) {
               </a>
             )}
             <span className="text-[13px] text-bt-charcoal-light" aria-live="polite">
-              {p.demo ? "Vista de prueba: no se guarda" : state === "error" ? "No se pudo guardar. Revisa tu conexión." : state === "bad-url" ? "El enlace del menú debe empezar con https://" : ""}
+              {p.demo ? "Vista de prueba: no se guarda" : state === "error" ? "No se pudo guardar. Revisa tu conexión." : state === "bad-url" ? "El enlace del menú debe empezar con https://" : state === "bad-maps" ? "El link de Google Maps debe empezar con https://" : state === "need-address" ? "Falta la dirección y el link de Google Maps de la propiedad." : ""}
             </span>
           </div>
         </div>

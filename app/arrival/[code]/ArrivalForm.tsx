@@ -570,7 +570,7 @@ export function MexicanReserveBand({ es, full = false }: { es: boolean; full?: b
   );
 }
 
-export default function ArrivalForm({ reservation, menus, partner = false }: { reservation: Reservation; menus: MenuOptions; partner?: boolean }) {
+export default function ArrivalForm({ reservation, menus, partner = false, photo = null }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null }) {
   const es = isEsPath(usePathname() || "/");
   const t = (en: string, esText: string) => (es ? esText : en);
   const r = reservation;
@@ -1377,8 +1377,20 @@ export default function ArrivalForm({ reservation, menus, partner = false }: { r
       {partner && <MexicanReserveBand es={es} full={step === 0} />}
       {step === 0 && (
         <section>
+          {photo && (
+            <div className="arr-photo">
+              <Image
+                src={`${photo}?w=1240&h=700&fit=crop&auto=format`}
+                alt={r.villa}
+                fill
+                sizes="(max-width: 660px) 100vw, 620px"
+                className="object-cover"
+                priority
+              />
+            </div>
+          )}
           <p className="arr-eyebrow">{t("Arrival guide", "Guía de llegada")}</p>
-          <h1 className="arr-h1">{t(`Welcome, ${a.main.name.split(" ")[0] || ""}`, `Bienvenido, ${a.main.name.split(" ")[0] || ""}`)}</h1>
+          <h1 className="arr-h1">{t(`Welcome, ${a.main.name.split(" ")[0] || ""}`, `Te damos la bienvenida, ${a.main.name.split(" ")[0] || ""}`)}</h1>
           <div className="arr-card arr-stay">
             <p className="arr-card-title">{r.villa}</p>
             <p className="arr-p">{fmtDate(r.checkIn, es, true)} → {fmtDate(r.checkOut, es, true)}</p>

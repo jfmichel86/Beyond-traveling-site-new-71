@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import ArrivalForm, { MexicanReserveBand, type MenuOptions, type Option } from "./ArrivalForm";
 import { DEMO_RESERVATION, isPartnerBooking, needsSetup, type Reservation, type StaySetup } from "@/lib/arrival";
 import { conciergeReady, getReservation } from "@/lib/concierge";
+import { propertyPhoto } from "@/lib/propertyPhoto";
 import { MENU_ES, villaDiningCategories } from "@/lib/villaDiningMenu";
 import { discoverCategories } from "@/lib/discoverPuntaMita";
 import { INFO_ONLY_ACTIVITIES, HIDDEN_ACTIVITIES } from "@/lib/arrival";
@@ -155,7 +156,7 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
 
   return (
     <div translate="no" className="min-h-screen bg-bt-cream/40">
-      <ArrivalForm reservation={reservation} menus={menuOptions()} partner={isPartnerBooking(reservation.id) || !!preview} />
+      <ArrivalForm reservation={reservation} menus={menuOptions()} partner={isPartnerBooking(reservation.id) || !!preview} photo={await propertyPhoto(reservation.villa)} />
     </div>
   );
 }

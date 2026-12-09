@@ -302,3 +302,6 @@
 .mr-villa .arr-mr-logo { width: 190px; height: auto; }
 .mr-villa .arr-mr-text { font-family: var(--font-inter, Inter), sans-serif; font-size: 13.5px; line-height: 1.6; color: var(--charcoal-light); max-width: 440px; margin-top: 12px; }
 .mr-villa .arr-mr-small { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; margin-top: 8px; }
+
+/* Welcome step: the rented property's main photo (from Sanity) */
+.mr-villa .arr-photo { position: relative; width: 100%; aspect-ratio: 16 / 9; margin: 0 0 24px; overflow: hidden; border-radius: 2px; background: var(--sand); }
