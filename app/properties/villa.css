@@ -351,6 +351,8 @@ body.an-visible .mr-villa { --sidebar-top: 140px; }
 .mr-villa .pd-tagline { font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-style: italic; font-weight: 400; font-size: clamp(16px,1.8vw,22px); color: var(--ocean-mid); margin-bottom: 18px; line-height: 1.4; }
 .mr-villa .pd-tagline::before { content: '\201C'; font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 1.5em; line-height: .6; vertical-align: -.18em; color: var(--gold); opacity: .65; margin-right: 3px; }
 .mr-villa .pd-tagline::after { content: '\201D'; font-family: var(--font-cormorant, 'Cormorant Garamond'), serif; font-size: 1.5em; line-height: .6; vertical-align: -.18em; color: var(--gold); opacity: .65; margin-left: 2px; }
+.mr-villa .pd-official { display: inline-block; margin: -6px 0 18px; font-size: 12.5px; letter-spacing: .06em; color: var(--ocean-mid); text-decoration: underline; text-decoration-color: var(--gold); text-underline-offset: 4px; }
+.mr-villa .pd-official:hover { color: var(--gold); }
 .mr-villa .specs-strip { display: flex; align-items: center; flex-wrap: wrap; row-gap: 8px; padding: 16px 0; border-top: 1px solid var(--sand); border-bottom: 1px solid var(--sand); margin-bottom: 0; }
 .mr-villa .spec-item { display: flex; align-items: center; gap: 6px; font-family: var(--font-inter, Inter), sans-serif; font-size: 13.5px; font-weight: 400; color: var(--charcoal); }
 .mr-villa .spec-item svg { width: 16px; height: 16px; stroke: var(--ocean); fill: none; stroke-width: 1.7; flex-shrink: 0; }
