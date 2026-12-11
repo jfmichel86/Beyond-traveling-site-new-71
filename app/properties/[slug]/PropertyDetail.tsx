@@ -248,6 +248,12 @@ export default async function PropertyDetailPage({ params, es = false }: { param
             </div>
             <h1 className="prop-title">{titleFirst} {titleRest && <em>{titleRest}</em>}</h1>
             {(es && prop.taglineEs ? prop.taglineEs : prop.tagline) && <p className="pd-tagline">{es && prop.taglineEs ? prop.taglineEs : prop.tagline}</p>}
+            {prop.officialWebsite && (
+              <a className="pd-official" href={prop.officialWebsite} target="_blank" rel="noopener">
+                {es ? 'Sitio oficial' : 'Official website'}: {prop.officialWebsite.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')}
+                <span aria-hidden="true"> →</span>
+              </a>
+            )}
             <div className="specs-strip">
               <div className="spec-item spec-beds">
                 <svg viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
