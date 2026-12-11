@@ -59,6 +59,8 @@ export type Property = {
   ogImage?: unknown
   /** Booking calendar feed (iCal link) — used only on the server to read booked dates. */
   icalUrl?: string
+  /** The property's own website, when it has one (shown as "Official website"). */
+  officialWebsite?: string
   promotions?: {
     limitedTimePromotion?: {
       active: boolean
