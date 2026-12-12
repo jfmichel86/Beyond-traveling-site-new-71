@@ -17,13 +17,17 @@ function arrivalLine(r: PanelReservation): string {
   if (!a || !a.transport) return "";
   if (a.transport === "yes") {
     const f = a.arrivals[0];
-    return f ? `Traslado reservado · ${vehicleName(f.vehicle)} · llega ${fmtDate(f.date, true)} ${f.time}` : "Traslado reservado";
+    return f
+      ? `Traslado reservado · ${vehicleName(f.vehicle)} · llega ${fmtDate(f.date, true)} ${f.private ? `en vuelo privado ${f.time ? `~${f.time}` : "(hora por confirmar)"}` : f.time}`
+      : "Traslado reservado";
   }
   if (a.ownMode === "car") {
     const w = carArrivalWindow(a.ownArrival.time);
     return `Llega en auto · ${fmtDate(a.ownArrival.date, true)} ~${a.ownArrival.time}${w ? ` (esperar ${w.from}–${w.to})` : ""}`;
   }
   const w = villaArrivalWindow(a.ownArrival.time);
+  if (a.ownArrival.private)
+    return `Llega en vuelo privado por su cuenta · ${fmtDate(a.ownArrival.date, true)} ${a.ownArrival.time ? `~${a.ownArrival.time}` : "(hora por confirmar)"}${w ? ` · a la villa ~${w.eta}` : ""}`;
   return `Llega en avión por su cuenta · aterriza ${a.ownArrival.time}${w ? ` · a la villa ~${w.eta}` : ""}`;
 }
 
