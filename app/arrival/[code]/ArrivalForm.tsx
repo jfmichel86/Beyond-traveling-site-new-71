@@ -1537,7 +1537,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
           {babies > 0 && (
             <div className="arr-card mt-4">
-              <p className="arr-card-title">{babies === 1 ? t("Traveling with a baby?", "¿Viajas con un bebé?") : t("Traveling with babies?", "¿Viajas con bebés?")}</p>
+              <p className="arr-card-title">{babies === 1 ? t("Traveling with a baby or toddler?", "¿Viajas con un bebé o niño pequeño?") : t("Traveling with babies or toddlers?", "¿Viajas con bebés o niños pequeños?")}</p>
               <p className="arr-p">
                 {t(
                   "Tell us what you'll need so it's ready in the villa when you arrive. Many families only remember the crib at bedtime!",
