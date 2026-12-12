@@ -21,6 +21,8 @@ import {
   addDays,
   RESERVATION_LABELS,
   CELEBRATION_EXTRAS,
+  flightLabel,
+  BABY_ITEMS,
   normalizeAnswers,
   pickText,
   celebrationTitle,
@@ -97,6 +99,22 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       charge: true,
     });
 
+  // Baby items (crib, high chair…): to have ready at the villa
+  const baby = [
+    ...(a.babyItems || []).map((k) => { const b = BABY_ITEMS.find((x) => x.key === k); return b ? (ES ? b.es : b.en) : k; }),
+    ...(a.babyNotes?.trim() ? [a.babyNotes.trim()] : []),
+  ];
+  if (baby.length)
+    add({
+      key: "baby-items",
+      name: t("Baby items", "Artículos para bebé"),
+      detail: baby.join(" · "),
+      when: d(r.checkIn),
+      sortDate: r.checkIn,
+      cost: null,
+      charge: false,
+    });
+
   // Transfers
   if (a.transport === "yes") {
     for (const f of a.arrivals) {
@@ -104,8 +122,8 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `arr-${f.id}`,
         name: t("Arrival transfer", "Traslado de llegada"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, `${f.airline} ${f.flight}`.trim(), f.party, f.carSeats ? `${f.carSeats} ${t("car seat(s)", "silla(s)")}` : "", f.boosters ? `${f.boosters} booster(s)` : ""].filter(Boolean).join(" · "),
-        when: `${d(f.date)} · ${t("lands", "aterriza")} ${f.time}`,
+        detail: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t("car seat(s)", "silla(s)")}` : "", f.boosters ? `${f.boosters} booster(s)` : ""].filter(Boolean).join(" · "),
+        when: `${d(f.date)} · ${t("lands", "aterriza")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
         charge: true,
@@ -113,11 +131,11 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
     }
     for (const f of a.departures) {
       const v = VEHICLES.find((x) => x.key === f.vehicle);
-      const pickup = pickupFor(f.time, f.intl);
+      const pickup = f.private ? null : pickupFor(f.time, f.intl);
       add({
         key: `dep-${f.id}`,
         name: t("Departure transfer", "Traslado de salida"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, `${f.airline} ${f.flight} ${t("departs", "sale")} ${f.time}`.trim(), f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party].filter(Boolean).join(" · "),
         when: `${d(f.date)}${pickup ? ` · ${t("pickup", "recoger")} ${pickup}` : ""}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,

@@ -91,6 +91,8 @@ export type Flight = {
   intl: boolean; // departures: international (leave 3 h before) or domestic (2 h)
   carSeats: number;
   boosters: number;
+  /** Private plane: no airline or flight number (often known only that day); time is approximate. */
+  private?: boolean;
 };
 
 /** A dish chosen for a meal. adults/children are only filled in when 2+ dishes of the same
@@ -168,11 +170,29 @@ export type ActivityRequest = {
 };
 
 /** Own arrival / departure when the guest doesn't need our transfer. */
-export type OwnFlight = { airline: string; flight: string; date: string; time: string; intl: boolean };
+export type OwnFlight = { airline: string; flight: string; date: string; time: string; intl: boolean; private?: boolean };
+
+/** "Delta 1948", or "Private flight" when the guest flies private. */
+export const flightLabel = (f: { airline: string; flight: string; private?: boolean }, es = false) =>
+  f.private ? (es ? "Vuelo privado" : "Private flight") : `${f.airline} ${f.flight}`.trim();
+
+/** Things a guest traveling with a baby may need at the villa. */
+export const BABY_ITEMS: { key: string; en: string; es: string }[] = [
+  { key: "crib", en: "Crib / pack 'n play", es: "Cuna / corral" },
+  { key: "high-chair", en: "High chair", es: "Silla periquera" },
+  { key: "bathtub", en: "Baby bathtub", es: "Tina para bebé" },
+  { key: "stroller", en: "Stroller", es: "Carriola" },
+  { key: "monitor", en: "Baby monitor", es: "Monitor para bebé" },
+];
+/** Guests this age or younger count as babies (shows the baby items reminder). */
+export const BABY_MAX_AGE = 3;
 
 export type ArrivalAnswers = {
   main: { name: string; email: string; phone: string; address: string };
   people: Person[];
+  /** Baby items requested (BABY_ITEMS keys) and anything else for the little ones. */
+  babyItems?: string[];
+  babyNotes?: string;
   transport: "" | "yes" | "no";
   /** With transport "no": arriving by plane on their own, or driving to Punta Mita. */
   ownMode: "" | "flight" | "car";
@@ -573,6 +593,13 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       : `${n(c.adults, "adult", "adults")} over 13, ${n(c.children, "child", "children")} 5–13, ${c.under5} under 5`
   );
 
+  // Baby items
+  const babyLines = [
+    ...(a.babyItems || []).map((k) => { const b = BABY_ITEMS.find((x) => x.key === k); return b ? (es ? b.es : b.en) : k; }),
+    ...(a.babyNotes?.trim() ? [a.babyNotes.trim()] : []),
+  ];
+  add(t("Baby items", "Artículos para bebé"), babyLines);
+
   // Transfers / arrival
   const kind = (intl: boolean) => (intl ? t("international", "internacional") : t("domestic", "nacional"));
   const flightLines = (list: Flight[], departure: boolean) =>
@@ -581,10 +608,10 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
         f.carSeats ? `${f.carSeats} ${t("car seat(s)", "silla(s) para auto")}` : "",
         f.boosters ? `${f.boosters} ${t("booster(s)", "booster(s)")}` : "",
       ].filter(Boolean).join(", ");
-      const pickup = pickupFor(f.time, f.intl);
+      const pickup = f.private ? null : pickupFor(f.time, f.intl);
       return (
-        `${d(f.date)} · ${f.party} · ${f.airline} ${f.flight} ${t("at", "a las")} ${f.time} · ${f.people} ${t("people", "personas")} · ${vehicleName(f.vehicle)}` +
-        (departure ? ` · ${kind(f.intl)}${pickup ? ` · ${t("pickup", "recogida")} ${pickup}` : ""}` : "") +
+        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.private ? "~" : `${t("at", "a las")} `}${f.time || t("time to be confirmed", "hora por confirmar")} · ${f.people} ${t("people", "personas")} · ${vehicleName(f.vehicle)}` +
+        (departure && !f.private ? ` · ${kind(f.intl)}${pickup ? ` · ${t("pickup", "recogida")} ${pickup}` : ""}` : "") +
         (extras ? ` · ${extras}` : "")
       );
     });
@@ -602,12 +629,13 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       add(t("Arrival · no transfers (by car)", "Llegada · sin traslados (en auto)"), items.length ? items : ["—"]);
     } else {
       const w = villaArrivalWindow(o.time);
-      if (o.flight || o.time)
+      if (o.flight || o.time || o.private)
         items.push(
-          `${t("Arrival flight", "Vuelo de llegada")}: ${d(o.date)} · ${o.airline} ${o.flight} ${t("lands", "aterriza")} ${o.time}` +
+          `${t("Arrival flight", "Vuelo de llegada")}: ${d(o.date)} · ${flightLabel(o, es)} ${t("lands", "aterriza")} ${o.private ? "~" : ""}${o.time || t("time to be confirmed", "hora por confirmar")}` +
             (w ? ` · ${t("expected at the villa", "llegada estimada a la villa")} ~${w.eta} (${t("concierge waits", "el concierge espera de")} ${w.from}–${w.to})` : "")
         );
-      if (dep.flight || dep.time) items.push(`${t("Departure flight", "Vuelo de salida")}: ${d(dep.date)} · ${dep.airline} ${dep.flight} ${t("at", "a las")} ${dep.time} (${kind(dep.intl)})`);
+      if (dep.flight || dep.time || dep.private)
+        items.push(`${t("Departure flight", "Vuelo de salida")}: ${d(dep.date)} · ${flightLabel(dep, es)} ${dep.private ? "~" : `${t("at", "a las")} `}${dep.time || t("time to be confirmed", "hora por confirmar")}${dep.private ? "" : ` (${kind(dep.intl)})`}`);
       add(t("Arrival · no transfers (own transportation)", "Llegada · sin traslados (transporte propio)"), items.length ? items : ["—"]);
     }
   }
