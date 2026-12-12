@@ -15,6 +15,8 @@ import {
   celebrationTitle,
   slotTime,
   DIET_TAGS,
+  BABY_ITEMS,
+  BABY_MAX_AGE,
   GOLF_CARTS,
   carArrivalWindow,
   cartSuggestion,
@@ -1111,13 +1113,17 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       if (!a.transport) return t("Please choose Yes or No.", "Elige Sí o No.");
       if (a.transport === "yes") {
         if (!a.arrivals.length || !a.departures.length) return t("Please add at least one arrival and one departure.", "Agrega al menos una llegada y una salida.");
-        const bad = [...a.arrivals, ...a.departures].some((f) => !f.party.trim() || !f.airline.trim() || !f.flight.trim() || !f.date || parseTime(f.time) === null || f.people < 1 || !f.vehicle);
-        if (bad) return t("Please complete every flight: family name, airline, flight number, date, time (e.g. 3:45 pm), people and vehicle.", "Completa cada vuelo: apellido, aerolínea, número de vuelo, fecha, hora (ej. 3:45 pm), personas y vehículo.");
+        const bad = [...a.arrivals, ...a.departures].some((f) =>
+          f.private
+            ? !f.party.trim() || !f.date || f.people < 1 || !f.vehicle
+            : !f.party.trim() || !f.airline.trim() || !f.flight.trim() || !f.date || parseTime(f.time) === null || f.people < 1 || !f.vehicle
+        );
+        if (bad) return t("Please complete every flight: family name, airline, flight number, date, time (e.g. 3:45 pm), people and vehicle. Flying private? Choose \"Private flight\" and we'll only ask for the date.", "Completa cada vuelo: apellido, aerolínea, número de vuelo, fecha, hora (ej. 3:45 pm), personas y vehículo. ¿Vuelas en avión privado? Elige \"Vuelo privado\" y solo te pediremos la fecha.");
       }
       if (a.transport === "no") {
         const o = a.ownArrival;
         if (!a.ownMode) return t("Please tell us how you're getting to Punta Mita: by plane or by car.", "Cuéntanos cómo llegas a Punta Mita: en avión o en auto.");
-        if (a.ownMode === "flight" && (!o.airline.trim() || !o.flight.trim() || !o.date || parseTime(o.time) === null))
+        if (a.ownMode === "flight" && (o.private ? !o.date : !o.airline.trim() || !o.flight.trim() || !o.date || parseTime(o.time) === null))
           return t("Please add your arrival flight and the time it lands (e.g. 3:45 pm), so your concierge can be ready for you.", "Agrega tu vuelo de llegada y la hora en que aterriza (ej. 3:45 pm), para que tu concierge te espere.");
         if (a.ownMode === "car" && (!o.date || parseTime(o.time) === null || !a.ownDeparture.date || parseTime(a.ownDeparture.time) === null))
           return t("Please add the day and approximate time you'll arrive at the villa and when you'll leave.", "Agrega el día y la hora aproximada en que llegarás a la villa y cuándo te irás.");
@@ -1163,6 +1169,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     return deps.some((d) => d.date === r.checkOut && (parseTime(d.time) ?? 0) >= lateCheckoutAfter(setup));
   })();
 
+  const babies = a.people.filter((p) => { const v = String(p.age).trim(); const n = parseFloat(v.replace(",", ".")); return v !== "" && Number.isFinite(n) && n <= BABY_MAX_AGE; }).length;
   const kidsAges = a.people.filter((p) => { const n = parseFloat(String(p.age)); return Number.isFinite(n) && n < 8; }).map((p) => p.age);
 
   // ── Flights ──────────────────────────────────────────────────────────────
@@ -1197,6 +1204,34 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       };
     });
 
+  /** Commercial / private switch, shared by transfer flights and own flights. */
+  const privateSwitch = (isPrivate: boolean, onChange: (v: boolean) => void) => (
+    <div className="arr-yesno mb-3">
+      {[false, true].map((v) => (
+        <button key={String(v)} type="button" className={`arr-choice${!!isPrivate === v ? " is-on" : ""}`} aria-pressed={!!isPrivate === v} onClick={() => onChange(v)}>
+          {v ? t("Private flight", "Vuelo privado") : t("Commercial flight", "Vuelo comercial")}
+        </button>
+      ))}
+    </div>
+  );
+  const privateHint = (
+    <p className="arr-hint">
+      {t(
+        "No need for the tail number or exact time now. Just send them to your concierge when you have them, even on the day of the flight.",
+        "No necesitas la matrícula ni la hora exacta por ahora. Mándaselas a tu concierge cuando las tengas, aunque sea el mismo día del vuelo."
+      )}
+    </p>
+  );
+  const approxTime = (dep: boolean, value: string, onChange: (v: string) => void) => (
+    <Picker
+      label={dep ? t("Departs around (optional)", "Sale aprox. (opcional)") : t("Lands around (optional)", "Aterriza aprox. (opcional)")}
+      value={value}
+      options={TIMES}
+      placeholder={t("Not sure yet", "Aún no sé")}
+      onChange={onChange}
+    />
+  );
+
   const flightCards = (dep: boolean) => {
     const list = dep ? a.departures : a.arrivals;
     return (
@@ -1213,6 +1248,16 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               <span className="iq-label">{t("Family / last name", "Familia / apellido")}</span>
               <input className="iq-input" value={f.party} onChange={(e) => setFlight(dep, f.id, { party: e.target.value })} placeholder={t("e.g. Smith", "ej. Smith")} />
             </div>
+            {privateSwitch(!!f.private, (v) => setFlight(dep, f.id, { private: v }))}
+            {f.private ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <Picker label={t("Date", "Fecha")} value={f.date} options={dateOpts(flightDates)} placeholder={t("Select", "Elige")} onChange={(v) => setFlight(dep, f.id, { date: v })} />
+                  {approxTime(dep, f.time, (v) => setFlight(dep, f.id, { time: v }))}
+                </div>
+                {privateHint}
+              </>
+            ) : (<>
             <div className="grid grid-cols-2 gap-3">
               <div className="iq-field">
                 <span className="iq-label">{t("Airline", "Aerolínea")}</span>
@@ -1242,6 +1287,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             {dep && pickupFor(f.time, f.intl) && (
               <p className="arr-hint">{t(`We'll pick you up at about ${pickupFor(f.time, f.intl)} (${f.intl ? 3 : 2} hours before your flight).`, `Pasaremos por ustedes cerca de las ${pickupFor(f.time, f.intl)} (${f.intl ? 3 : 2} horas antes del vuelo).`)}</p>
             )}
+            </>)}
             <div className="arr-box">
               <Counter label={t("People", "Personas")} value={f.people} min={1} onChange={(n) => setFlight(dep, f.id, { people: n })} />
               <Counter label={t("Car seats", "Sillas de auto")} sub={t("Under 4", "Menores de 4")} value={f.carSeats} onChange={(n) => setFlight(dep, f.id, { carSeats: n })} />
@@ -1271,6 +1317,16 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     return (
       <div className="arr-card">
         <p className="arr-card-title">{dep ? t("Your departure flight", "Tu vuelo de salida") : t("Your arrival flight", "Tu vuelo de llegada")}</p>
+        {privateSwitch(!!o.private, (v) => set({ private: v }))}
+        {o.private ? (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Picker label={t("Date", "Fecha")} value={o.date} options={dateOpts(flightDates)} placeholder={t("Select", "Elige")} onChange={(v) => set({ date: v })} />
+              {approxTime(dep, o.time, (v) => set({ time: v }))}
+            </div>
+            {privateHint}
+          </>
+        ) : (<>
         <div className="grid grid-cols-2 gap-3">
           <div className="iq-field"><span className="iq-label">{t("Airline", "Aerolínea")}</span>
             <input className="iq-input" value={o.airline} onChange={(e) => set({ airline: e.target.value })} placeholder="Delta" /></div>
@@ -1291,6 +1347,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             ))}
           </div>
         )}
+        </>)}
         {!dep && villaArrivalWindow(o.time) && (
           <p className="arr-note">
             {t(
@@ -1476,6 +1533,45 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             ))}
           </div>
           <button type="button" className="arr-add" onClick={() => up((x) => ({ ...x, people: [...x.people, { name: "", age: "" }] }))}>+ {t("Add a guest", "Agregar huésped")}</button>
+          <p className="arr-hint">{t("For babies under 1 year old, write 0.", "Para bebés menores de 1 año, escribe 0.")}</p>
+
+          {babies > 0 && (
+            <div className="arr-card mt-4">
+              <p className="arr-card-title">{babies === 1 ? t("Traveling with a baby?", "¿Viajas con un bebé?") : t("Traveling with babies?", "¿Viajas con bebés?")}</p>
+              <p className="arr-p">
+                {t(
+                  "Tell us what you'll need so it's ready in the villa when you arrive. Many families only remember the crib at bedtime!",
+                  "Cuéntanos qué vas a necesitar para tenerlo listo en la villa cuando llegues. ¡Muchas familias se acuerdan de la cuna hasta la hora de dormir!"
+                )}
+              </p>
+              <div className="arr-chips">
+                {BABY_ITEMS.map((b) => {
+                  const on = (a.babyItems || []).includes(b.key);
+                  return (
+                    <button
+                      key={b.key}
+                      type="button"
+                      className={`arr-chip${on ? " is-on" : ""}`}
+                      aria-pressed={on}
+                      onClick={() => up((x) => ({ ...x, babyItems: on ? (x.babyItems || []).filter((k) => k !== b.key) : [...(x.babyItems || []), b.key] }))}
+                    >
+                      {es ? b.es : b.en}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="iq-field mt-3">
+                <span className="iq-label">{t("Anything else for the little ones? (optional)", "¿Algo más para los pequeños? (opcional)")}</span>
+                <input
+                  className="iq-input"
+                  value={a.babyNotes || ""}
+                  onChange={(e) => up((x) => ({ ...x, babyNotes: e.target.value }))}
+                  placeholder={t("e.g. 2 cribs, baby gate for the stairs, diapers size 3", "ej. 2 cunas, reja para la escalera, pañales etapa 3")}
+                />
+              </div>
+              <p className="arr-hint">{t("Subject to availability. Your concierge will confirm.", "Sujeto a disponibilidad. Tu concierge te confirmará.")}</p>
+            </div>
+          )}
 
           <div className="arr-card arr-summary">
             <p><b>{counts.total}</b> {counts.total === 1 ? t("guest", "huésped") : t("guests", "huéspedes")}: {counts.adults} {t("over 13", "mayores de 13")} · {counts.children} {t("ages 5–13", "de 5 a 13")} · {counts.under5} {t("under 5", "menores de 5")}</p>
