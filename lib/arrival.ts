@@ -610,7 +610,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       ].filter(Boolean).join(", ");
       const pickup = f.private ? null : pickupFor(f.time, f.intl);
       return (
-        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.private ? "~" : `${t("at", "a las")} `}${f.time || t("time to be confirmed", "hora por confirmar")} · ${f.people} ${t("people", "personas")} · ${vehicleName(f.vehicle)}` +
+        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.time ? (f.private ? "~" : `${t("at", "a las")} `) + f.time : t("· time to be confirmed", "· hora por confirmar")} · ${f.people} ${t("people", "personas")} · ${vehicleName(f.vehicle)}` +
         (departure && !f.private ? ` · ${kind(f.intl)}${pickup ? ` · ${t("pickup", "recogida")} ${pickup}` : ""}` : "") +
         (extras ? ` · ${extras}` : "")
       );
@@ -631,11 +631,11 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       const w = villaArrivalWindow(o.time);
       if (o.flight || o.time || o.private)
         items.push(
-          `${t("Arrival flight", "Vuelo de llegada")}: ${d(o.date)} · ${flightLabel(o, es)} ${t("lands", "aterriza")} ${o.private ? "~" : ""}${o.time || t("time to be confirmed", "hora por confirmar")}` +
+          `${t("Arrival flight", "Vuelo de llegada")}: ${d(o.date)} · ${flightLabel(o, es)} ${t("lands", "aterriza")} ${o.time ? (o.private ? "~" : "") + o.time : t("· time to be confirmed", "· hora por confirmar")}` +
             (w ? ` · ${t("expected at the villa", "llegada estimada a la villa")} ~${w.eta} (${t("concierge waits", "el concierge espera de")} ${w.from}–${w.to})` : "")
         );
       if (dep.flight || dep.time || dep.private)
-        items.push(`${t("Departure flight", "Vuelo de salida")}: ${d(dep.date)} · ${flightLabel(dep, es)} ${dep.private ? "~" : `${t("at", "a las")} `}${dep.time || t("time to be confirmed", "hora por confirmar")}${dep.private ? "" : ` (${kind(dep.intl)})`}`);
+        items.push(`${t("Departure flight", "Vuelo de salida")}: ${d(dep.date)} · ${flightLabel(dep, es)} ${dep.time ? (dep.private ? "~" : `${t("at", "a las")} `) + dep.time : t("· time to be confirmed", "· hora por confirmar")}${dep.private ? "" : ` (${kind(dep.intl)})`}`);
       add(t("Arrival · no transfers (own transportation)", "Llegada · sin traslados (transporte propio)"), items.length ? items : ["—"]);
     }
   }
