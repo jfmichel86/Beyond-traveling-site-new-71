@@ -1191,8 +1191,8 @@ const es: Record<string, string> = {
     "La comunidad en ladera más nueva de Punta Mita, en el cerro Careyeros, con terrenos que miran a toda la península, el Four Seasons y la Cola de la Ballena.",
   "West-facing homes near the Pacifico course built for sunset — horizontal architecture and extensive glazing framing the Pacific’s golden hour, moments from Sea Breeze Beach Club.":
     "Casas orientadas al oeste cerca del campo Pacifico, pensadas para el atardecer: arquitectura horizontal y amplios ventanales que enmarcan la hora dorada del Pacífico, a un momento de Sea Breeze Beach Club.",
-  "Porta Fortuna’s original ocean-facing villas, in two rows — first-row homes sit beachfront with five real bedrooms, second-row villas hold four bedrooms and their own ocean views, both a short walk from Sufi Ocean Club.":
-    "Las villas originales de Porta Fortuna frente al mar, en dos filas: las de primera fila están frente a la playa con cinco recámaras reales; las de segunda fila tienen cuatro recámaras y su propia vista al mar; ambas a corta distancia de Sufi Ocean Club.",
+  "Porta Fortuna’s original ocean-facing villas, in two rows — first-row homes sit right on the beach with five bedrooms, second-row villas hold four bedrooms and their own ocean views, both a short walk from Sufi Ocean Club.":
+    "Las villas originales de Porta Fortuna frente al mar, en dos filas: las de primera fila están frente a la playa, con cinco recámaras; las de segunda fila tienen cuatro recámaras y su propia vista al mar; ambas a corta distancia de Sufi Ocean Club.",
   "The newest villas in Porta Fortuna — a matched set of four-plus-bedroom homes facing the golf course, sharing a consistent layout and architecture.":
     "Las villas más nuevas de Porta Fortuna: un conjunto homogéneo de casas de cuatro o más recámaras frente al campo de golf, con distribución y arquitectura consistentes.",
   "Three-bedroom casitas within Porta Fortuna built for quiet — private pool, ocean and golf views, and a short walk to Sufi Ocean Club’s fire pit and restaurant.":

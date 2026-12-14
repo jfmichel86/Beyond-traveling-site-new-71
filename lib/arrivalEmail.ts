@@ -34,8 +34,6 @@ const GOLD_LINE = "#B8863E";
 const RULE = "#E7DCC7";
 const INK = "#2E3238";
 const GREY = "#6B6F76";
-const CONCIERGE_WA = "523316029391";
-const CONCIERGE_WA_SHOW = "+52 33 1602 9391";
 
 /** A plain text link. */
 const a = (href: string, text: string) => `<a href="${esc(href)}" style="color:${NAVY};text-decoration:underline">${esc(text)}</a>`;
@@ -80,8 +78,7 @@ function letter(o: { lang: "en" | "es"; preheader: string; body: string }): stri
   <p style="margin:3px 0 0;font-family:${SANS};font-size:10px;letter-spacing:3px;color:${GOLD_TEXT}">CONCIERGE · PUNTA MITA</p>
   <div style="width:44px;height:2px;background:${GOLD_LINE};margin:14px 0 26px;line-height:2px;font-size:0">&nbsp;</div>
   ${o.body}
-  <p style="margin:26px 0 0;font-family:${SANS};font-size:13px;line-height:1.7;color:${GREY}">${sign}<br>
-    WhatsApp ${a(`https://wa.me/${CONCIERGE_WA}`, CONCIERGE_WA_SHOW)}<br>concierge@beyondtravelingmx.com</p>
+  <p style="margin:26px 0 0;font-family:${SANS};font-size:13px;line-height:1.7;color:${GREY}">${sign}</p>
 </td></tr></table>
 </td></tr></table>
 </body></html>`;
