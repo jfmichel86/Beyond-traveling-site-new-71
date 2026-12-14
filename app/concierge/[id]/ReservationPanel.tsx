@@ -255,6 +255,12 @@ export default function ReservationPanel(p: Props) {
           >
             Estado de cuenta
           </Link>
+          <Link
+            href={`/concierge/${encodeURIComponent(p.id)}/itinerario`}
+            className="flex min-h-[44px] items-center border border-bt-navy bg-white px-5 text-[13px] font-semibold uppercase tracking-[0.1em] text-bt-navy no-underline hover:bg-bt-cream"
+          >
+            Itinerario PDF
+          </Link>
           {!p.archived && (
             <button
               type="button"

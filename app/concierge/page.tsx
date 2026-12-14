@@ -13,7 +13,7 @@ export default async function ConciergeHome() {
   const rows = (await loadAll()).map(rowOf);
   return (
     <>
-      <PanelTop email={session.email} />
+      <PanelTop email={session.email} active="rentas" />
       <ConciergeList rows={rows} demo={isDemo()} />
     </>
   );

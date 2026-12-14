@@ -36,6 +36,7 @@ import {
   parseTime,
   rid,
   villaArrivalWindow,
+  vehicleName,
   lateCheckoutAfter,
   seasonFor,
   summarize,
@@ -608,9 +609,78 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const [error, setError] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
 
+  // Demo only: /arrival/demo?sample=large opens the review page filled with a very large sample guide
+  const largeSample = (base: ArrivalAnswers): ArrivalAnswers => {
+    const pick = (o: Option[] | undefined, i: number) => (o && o.length ? o[i % o.length].value : "");
+    const day = (n: number) => addDays(r.checkIn, n);
+    const acts = menus.discover.flatMap((c) => c.activities.map((v) => ({ c, v }))).slice(0, 7);
+    const TIMES = ["Morning", "Afternoon", "Evening"];
+    return normalizeAnswers({
+      ...base,
+      main: { name: "Alexander Johnson", email: "alex.johnson@example.com", phone: "+1 512 555 0148", address: "1200 Lake Austin Blvd, Austin, TX 78703" },
+      people: [
+        { name: "Alexander Johnson", age: "45" }, { name: "Linda Johnson", age: "43" }, { name: "Mark Johnson", age: "72" },
+        { name: "Susan Johnson", age: "70" }, { name: "Robert Miller", age: "47" }, { name: "Karen Miller", age: "46" },
+        { name: "Emma Johnson", age: "15" }, { name: "Olivia Miller", age: "11" }, { name: "Jack Miller", age: "8" },
+        { name: "Noah Johnson", age: "2" }, { name: "Lily Miller", age: "0" },
+      ],
+      babyItems: ["crib", "high-chair", "stroller", "monitor"],
+      babyNotes: "2 cribs please, and a baby gate for the stairs",
+      transport: "yes",
+      arrivals: [
+        { id: "a1", party: "Johnson", airline: "Delta", flight: "1948", date: day(0), time: "1:20 pm", people: 6, vehicle: "suburban", intl: true, carSeats: 1, boosters: 0 },
+        { id: "a2", party: "Miller", airline: "American", flight: "2215", date: day(0), time: "4:05 pm", people: 5, vehicle: "suburban", intl: true, carSeats: 1, boosters: 1 },
+      ],
+      departures: [
+        { id: "d1", party: "Johnson", airline: "", flight: "", date: r.checkOut, time: "", people: 6, vehicle: "suburban", intl: true, carSeats: 1, boosters: 0, private: true },
+        { id: "d2", party: "Miller", airline: "American", flight: "1180", date: r.checkOut, time: "2:50 pm", people: 5, vehicle: "suburban", intl: true, carSeats: 1, boosters: 1 },
+      ],
+      lateCheckout: { want: true, time: "1:00 pm" },
+      grocery: "yes",
+      diet: [
+        { id: "x1", who: "Emma Johnson", tags: ["nuts"], notes: "Severe peanut allergy, carries an EpiPen" },
+        { id: "x2", who: "Karen Miller", tags: ["gluten-free", "dairy-free"], notes: "" },
+        { id: "x3", who: "Mark Johnson", tags: ["shellfish"], notes: "" },
+      ],
+      meals: base.meals.map((m, i) => ({
+        ...m,
+        breakfast: { ...m.breakfast, on: true, time: i % 2 ? "8:30 am" : "9:00 am", savory: [{ dish: pick(menus.savory, i), adults: 0, children: 0 }], sweet: [{ dish: pick(menus.sweet, i), adults: 0, children: 0 }] },
+        lunch: { ...m.lunch, on: i % 3 === 1, time: "2:00 pm", dishes: [{ dish: pick(menus.lunch, i), adults: 0, children: 0 }] },
+        dinner: { ...m.dinner, on: i % 2 === 0, time: "7:30 pm", dishes: [{ dish: pick(menus.dinner, i), adults: 0, children: 0 }, { dish: pick(menus.dinner, i + 3), adults: 0, children: 0 }] },
+      })),
+      extraMeals: "yes",
+      carts: [
+        { id: "g1", size: "6", qty: 1, from: day(0), to: r.checkOut },
+        { id: "g2", size: "4", qty: 1, from: day(2), to: day(5) },
+      ],
+      celebrations: [
+        { id: "c1", date: day(3), kind: "birthday", occasion: "Linda's 43rd", prepare: ["cake", "decoration", "flowers"], notes: "Surprise – chocolate cake" },
+        { id: "c2", date: day(5), kind: "anniversary", occasion: "Mark & Susan's 50th", prepare: ["champagne", "flowers"], notes: "Dinner on the terrace" },
+      ],
+      activities: [
+        ...acts.map(({ c, v }, i) => ({
+          id: `t${i}`, category: c.title.en, activity: v.title.en, option: v.options[0]?.en || "", flexible: i === 6,
+          slots: i === 6 ? [] : [{ date: day(1 + (i % 5)), time: TIMES[i % 3] }, ...(i % 2 ? [{ date: day(2 + (i % 4)), time: TIMES[(i + 1) % 3] }] : [])],
+          people: String(2 + (i % 5)), notes: i === 0 ? "Kids are beginners" : "",
+        })),
+        { id: "r1", category: "Reservations", activity: "Dinner reservation", option: "", flexible: false, slots: [{ date: day(2), time: "Evening" }], people: "11", notes: "Tuna Blanca, 8:00 pm" },
+        { id: "r2", category: "Reservations", activity: "Tee time", option: "", flexible: false, slots: [{ date: day(4), time: "Morning" }], people: "4", notes: "Pacífico course" },
+        { id: "r3", category: "Reservations", activity: "Tennis / padel / pickleball court", option: "", flexible: true, slots: [], people: "4", notes: "Padel" },
+      ],
+      notes: "We'd love fresh flowers in the master bedroom and extra beach towels. Mark uses a cane, so a room on the ground floor would be ideal.",
+      chefNotes: "Mostly Mexican food, not too spicy for the kids. Grilled fish one night.",
+    });
+  };
+
   // Restore unsent progress from this device (newer than what was saved, if any)
   useEffect(() => {
     try {
+      if (r.code === "demo" && new URLSearchParams(window.location.search).get("sample") === "large") {
+        setA(largeSample(blankAnswers(r)));
+        setStep(6); // Review & confirm
+        setLoaded(true);
+        return;
+      }
       const raw = window.localStorage.getItem(KEY);
       if (raw) {
         const saved = JSON.parse(raw) as { a: ArrivalAnswers; step: number };
@@ -775,7 +845,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     setActDraft({ req: { ...x0, slots: x0.slots.map((sl) => ({ ...sl })) }, time: x0.slots[0]?.time || "", isNew: false });
 
   // ── Review: the answers as designed cards (same content the concierge receives) ──
-  const reviewView = () => {
+  const reviewView = (confirm: React.ReactNode) => {
     const itL = itinerary(r, a, es ? "es" : "en");
     const itEn = es ? itinerary(r, a, "en") : itL;
     const sec = (pred: (enTitle: string) => boolean) => itL.sections.filter((_, i) => pred(itEn.sections[i]?.title || ""));
@@ -804,8 +874,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       note: "M5 3h10l4 4v14H5zM14 3v5h5M8 12h8M8 16h6",
       receipt: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6M9 16h4",
     };
-    const Card = ({ icon, title, step: s, children }: { icon: keyof typeof ICONS; title: string; step: number; children: React.ReactNode }) => (
-      <section className="arr-rv-card">
+    const Card = ({ icon, title, step: s, children, wide }: { icon: keyof typeof ICONS; title: string; step: number; children: React.ReactNode; wide?: boolean }) => (
+      <section className={`arr-rv-card${wide ? " arr-rv-wide" : ""}`}>
         <div className="arr-rv-head">
           <Icon d={ICONS[icon]} />
           <h2 className="arr-rv-title">{title}</h2>
@@ -856,200 +926,356 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const notes = sec((tt) => /^Other notes/.test(tt));
     const group = sec((tt) => tt === "Group")[0];
 
+    // ── Arrival / departure, built from the answers (things still open are marked) ──
+    type Line = { k: string; v: string; miss?: boolean; open?: string };
+    const tbc = t("to be confirmed", "por confirmar");
+    const fl = (f: { airline: string; flight: string; private?: boolean }) =>
+      f.private ? t("Private flight", "Vuelo privado") : `${f.airline} ${f.flight}`.trim() || t("Flight", "Vuelo");
+    const arrLines: Line[] = [];
+    const depLines: Line[] = [];
+    if (a.transport === "yes") {
+      a.arrivals.forEach((f) => {
+        const w = villaArrivalWindow(f.time);
+        arrLines.push({ k: fmtDate(f.date, es), v: `${fl(f)} · ${t("lands", "aterriza")} ${f.time || tbc}`, miss: !f.time, open: t(`Landing time (${fmtDate(f.date, es)})`, `Hora de llegada (${fmtDate(f.date, es)})`) });
+        arrLines.push({ k: t("Transfer", "Traslado"), v: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, w ? t(`at the villa ~${w.eta}`, `a la villa ~${w.eta}`) : ""].filter(Boolean).join(" · ") });
+      });
+      a.departures.forEach((f) => {
+        const p = f.private ? null : pickupFor(f.time, f.intl);
+        depLines.push({ k: fmtDate(f.date, es), v: `${fl(f)} · ${t("departs", "sale")} ${f.time || tbc}`, miss: !f.time, open: t(`Departure time (${fmtDate(f.date, es)})`, `Hora de salida (${fmtDate(f.date, es)})`) });
+        depLines.push({ k: t("Transfer", "Traslado"), v: [vehicleName(f.vehicle), p ? t(`pickup ${p}`, `recogida ${p}`) : ""].filter(Boolean).join(" · ") });
+      });
+    } else if (a.transport === "no") {
+      const o = a.ownArrival;
+      const d0 = a.ownDeparture;
+      if (a.ownMode === "car") {
+        const w = carArrivalWindow(o.time);
+        arrLines.push({ k: fmtDate(o.date, es), v: `${t("By car", "En auto")} · ${o.time ? `~${o.time}` : tbc}`, miss: !o.time, open: t("Arrival time at the villa", "Hora de llegada a la villa") });
+        if (w) arrLines.push({ k: "Concierge", v: t(`waits for you ${w.from}–${w.to}`, `te espera ${w.from}–${w.to}`) });
+        depLines.push({ k: fmtDate(d0.date, es), v: `${t("Leaving the villa", "Salida de la villa")} ${d0.time || tbc}`, miss: !d0.time, open: t("Time you leave the villa", "Hora de salida de la villa") });
+      } else if (a.ownMode === "flight") {
+        const w = villaArrivalWindow(o.time);
+        arrLines.push({ k: fmtDate(o.date, es), v: `${fl(o)} · ${t("lands", "aterriza")} ${o.time || tbc}`, miss: !o.time, open: t(`Landing time (${fmtDate(o.date, es)})`, `Hora de llegada (${fmtDate(o.date, es)})`) });
+        arrLines.push({ k: t("Transfer", "Traslado"), v: [t("Own transportation", "Transporte propio"), w ? t(`at the villa ~${w.eta}`, `a la villa ~${w.eta}`) : ""].filter(Boolean).join(" · ") });
+        depLines.push({ k: fmtDate(d0.date, es), v: `${fl(d0)} · ${t("departs", "sale")} ${d0.time || tbc}`, miss: !d0.time, open: t(`Departure time (${fmtDate(d0.date, es)})`, `Hora de salida (${fmtDate(d0.date, es)})`) });
+      }
+    }
+    if (a.lateCheckout?.want) depLines.push({ k: t("Late check-out", "Salida tardía"), v: t(`until ${a.lateCheckout.time} (to be confirmed)`, `hasta las ${a.lateCheckout.time} (por confirmar)`) });
+
+    const groceryLink = `${es ? "/es" : ""}/groceries?code=${encodeURIComponent(r.code)}&name=${encodeURIComponent(a.main.name)}&villa=${encodeURIComponent(r.villa)}&arrival=${r.checkIn}`;
+    const diet = sec((tt) => /^Allergies/.test(tt)).flatMap((x) => x.items).filter((i) => clean(i).trim() && clean(i).trim() !== "—");
+    const chefNotes = sec((tt) => /^For the chef/.test(tt)).flatMap((x) => x.items);
+    const baby = sec((tt) => /^Baby items/.test(tt)).flatMap((x) => x.items);
+    const open: string[] = [
+      ...[...arrLines, ...depLines].filter((x) => x.miss).map((x) => x.open || x.k),
+    ];
+    const requests = a.activities.length + a.celebrations.length;
+    const dishNames = (picks: DishPick[]) => picks.map((p) => { const o = optOf(p.dish); return o ? t(o.label, o.labelEs || o.label) : p.dish; }).join(", ");
+    const KV = ({ lines }: { lines: Line[] }) => (
+      <dl className="arr-rv-kv">
+        {lines.map((x, i) => (
+          <React.Fragment key={i}>
+            <dt>{x.k}</dt>
+            <dd>{x.miss ? <span className="arr-rv-miss">{x.v}</span> : x.v}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+    );
+
+    // ── Tables (same style as the meals) ──
+    const shortDay = (d: string) => {
+      const x = new Date(`${d}T12:00:00`);
+      return `${x.toLocaleDateString(loc, { weekday: "short" }).replace(".", "")} ${x.getDate()} ${mo(d)}`;
+    };
+    type FRow = { key: string; date: string; flight: string; time: string; miss: boolean; transfer: string; extra: string };
+    const arrRows: FRow[] = [];
+    const depRows: FRow[] = [];
+    if (a.transport === "yes") {
+      a.arrivals.forEach((f) => {
+        const w = villaArrivalWindow(f.time);
+        arrRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: w ? `~${w.eta}` : "" });
+      });
+      a.departures.forEach((f) => {
+        const p = f.private ? null : pickupFor(f.time, f.intl);
+        depRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: p || "" });
+      });
+    } else if (a.transport === "no" && a.ownMode) {
+      const o = a.ownArrival;
+      const d0 = a.ownDeparture;
+      const car = a.ownMode === "car";
+      const w = car ? null : villaArrivalWindow(o.time);
+      arrRows.push({ key: "own-a", date: o.date, flight: car ? t("By car", "En auto") : fl(o), time: o.time, miss: !o.time, transfer: car ? "—" : t("Own transportation", "Transporte propio"), extra: car ? o.time : w ? `~${w.eta}` : "" });
+      depRows.push({ key: "own-d", date: d0.date, flight: car ? t("By car", "En auto") : fl(d0), time: d0.time, miss: !d0.time, transfer: car ? "—" : t("Own transportation", "Transporte propio"), extra: "" });
+    }
+    const timeCell = (r0: FRow) => (r0.miss ? <span className="arr-rv-miss arr-rv-nowrap">{t("To confirm", "Por confirmar")}</span> : r0.time);
+
+    // Activities sorted by their first date; "any day" and undated at the end
+    const actRows = a.activities
+      .map((x0) => {
+        const act = menus.discover.flatMap((c) => c.activities).find((v) => v.title.en === x0.activity);
+        const opt = act?.options.find((o) => o.en === x0.option);
+        const days = x0.slots.filter((sl) => sl.date);
+        return {
+          id: x0.id,
+          sort: x0.flexible || !days.length ? "9999" : days[0].date,
+          day: x0.flexible ? t("Any day", "Cualquier día") : days.length ? shortDay(days[0].date) : t("To confirm", "Por confirmar"),
+          name: opt ? (es ? opt.es : opt.en) : actName(x0),
+          time: days[0]?.time ? slotTime(days[0].time, es) : "",
+          people: x0.people,
+          notes: [days.length > 1 ? `${t("or", "o")} ${days.slice(1).map((sl) => shortDay(sl.date)).join(", ")}` : "", x0.notes].filter(Boolean).join(" · "),
+        };
+      })
+      .sort((p, q) => p.sort.localeCompare(q.sort));
+    const celRows = [...a.celebrations].sort((p, q) => (p.date || "9999").localeCompare(q.date || "9999"));
+
+    // Charges grouped by type, with the full list behind "See breakdown"
+    const groupOf = (k: string) =>
+      /^(arr|dep)-/.test(k) ? t("Airport transfers", "Traslados al aeropuerto")
+      : /^(lunch|dinner|breakfast)-/.test(k) ? t("Meals by the cook", "Comidas del cocinero")
+      : /^cart-/.test(k) ? t("Extra golf carts", "Carritos de golf adicionales")
+      : "";
+    const chargeGroups: { name: string; n: number; sum: number }[] = [];
+    for (const x of charges) {
+      const g = groupOf(x.key) || (es ? x.name : x.nameEn || x.name);
+      const hit = chargeGroups.find((y) => y.name === g);
+      if (hit) { hit.n++; hit.sum += x.cost || 0; } else chargeGroups.push({ name: g, n: 1, sum: x.cost || 0 });
+    }
+
     return (
-      <div className="arr-rv">
-        <div className="arr-rv-hero">
-          <p className="arr-rv-eyebrow">{t("Your stay", "Tu estancia")}</p>
-          <p className="arr-rv-villa">{r.villa}</p>
-          <p className="arr-rv-dates">
-            {fmtDate(r.checkIn, es)} → {fmtDate(r.checkOut, es, true)} · {t(`${nights} ${nights === 1 ? "night" : "nights"}`, `${nights} ${nights === 1 ? "noche" : "noches"}`)}
-          </p>
-          <div className="arr-rv-stats">
-            <span><b>{people.length || "—"}</b>{t(people.length === 1 ? "guest" : "guests", people.length === 1 ? "huésped" : "huéspedes")}</span>
-            <span><b>{mealDays.length}</b>{t(mealDays.length === 1 ? "day of meals" : "days of meals", mealDays.length === 1 ? "día de comidas" : "días de comidas")}</span>
-            <span><b>{a.activities.length + a.celebrations.length}</b>{t("requests", "solicitudes")}</span>
-          </div>
-        </div>
-
-        <Card icon="guest" title={t("Main guest", "Huésped principal")} step={0}>
-          <dl className="arr-rv-dl">
-            {itL.guest.map((g) => (
-              <React.Fragment key={g.label}>
-                <dt>{g.label}</dt>
-                <dd>{g.value}</dd>
-              </React.Fragment>
-            ))}
-          </dl>
-        </Card>
-
-        {group && (
-          <Card icon="group" title={t("Your group", "Tu grupo")} step={1}>
-            {group.note && <p className="arr-rv-note">{group.note}</p>}
-            <div className="arr-rv-people">
-              {people.map((p, i) => (
-                <span key={i} className="arr-rv-person">
-                  {p.name}
-                  {String(p.age).trim() && <span className="arr-rv-age">{p.age}</span>}
-                </span>
-              ))}
+      <div className="arr-rv2">
+        <div className="arr-rv2-main">
+          {/* Main guest + group */}
+          <Card icon="guest" title={t("Main guest & group", "Huésped principal y grupo")} step={1} wide>
+            <div className="arr-rv-gg">
+              <dl className="arr-rv-kv">
+                {itL.guest.map((g) => (
+                  <React.Fragment key={g.label}>
+                    <dt>{g.label}</dt>
+                    <dd>{g.value}</dd>
+                  </React.Fragment>
+                ))}
+              </dl>
+              <div>
+                <p className="arr-rv-sub">{t(`Group · ${people.length}`, `Grupo · ${people.length}`)}{group?.note ? <span className="arr-rv-subnote"> — {group.note}</span> : null}</p>
+                <ul className="arr-rv-names">
+                  {people.map((p, i) => (
+                    <li key={i}><span>{p.name}</span>{String(p.age).trim() && <em>{p.age}</em>}</li>
+                  ))}
+                </ul>
+                {group && <List items={[...group.items.filter((x) => !/^\d+\.\s/.test(x)), ...(baby.length ? [`${t("Baby items", "Artículos para bebé")}: ${baby.map(clean).join(" · ")}`] : [])]} />}
+              </div>
             </div>
-            <List items={group.items.filter((x) => !/^\d+\.\s/.test(x))} />
           </Card>
-        )}
 
-        {arrival.length > 0 && (
-          <Card icon="plane" title={t("Arrival & departure", "Llegada y salida")} step={2}>
-            {arrival.map((s) => (
-              <div key={s.title} className="arr-rv-group">
-                <p className="arr-rv-sub">{s.title}</p>
-                {s.note && <p className="arr-rv-note">{s.note}</p>}
-                <List items={s.items} />
+          {/* Arrival & departure */}
+          {(arrRows.length > 0 || depRows.length > 0) && (
+            <Card icon="plane" title={t("Arrival & departure", "Llegada y salida")} step={2} wide>
+              <div className="arr-rv-tbl arr-rv-tfl">
+                <div className="arr-rv-tr arr-rv-th">
+                  <span />
+                  <span>{t("Date", "Fecha")}</span>
+                  <span>{t("Flight", "Vuelo")}</span>
+                  <span>{t("Time", "Hora")}</span>
+                  <span>{t("Transfer", "Traslado")}</span>
+                  <span>{t("Villa / pickup", "Villa / recogida")}</span>
+                </div>
+                {arrRows.map((x, i) => (
+                  <div key={`a${x.key}`} className="arr-rv-tr">
+                    <span className="arr-rv-tag">{i === 0 ? t("Arrival", "Llegada") : ""}</span>
+                    <span>{shortDay(x.date)}</span>
+                    <span className="arr-rv-strong">{x.flight}</span>
+                    <span>{timeCell(x)}</span>
+                    <span>{x.transfer}</span>
+                    <span>{x.extra ? t(`at the villa ${x.extra}`, `a la villa ${x.extra}`) : "—"}</span>
+                  </div>
+                ))}
+                {depRows.map((x, i) => (
+                  <div key={`d${x.key}`} className="arr-rv-tr">
+                    <span className="arr-rv-tag">{i === 0 ? t("Departure", "Salida") : ""}</span>
+                    <span>{shortDay(x.date)}</span>
+                    <span className="arr-rv-strong">{x.flight}</span>
+                    <span>{timeCell(x)}</span>
+                    <span>{x.transfer}</span>
+                    <span>{x.extra ? t(`pickup ${x.extra}`, `recogida ${x.extra}`) : "—"}</span>
+                  </div>
+                ))}
               </div>
-            ))}
-          </Card>
-        )}
+              {a.lateCheckout?.want && (
+                <p className="arr-rv-line mt-2"><span className="arr-rv-strong">{t("Late check-out", "Salida tardía")}</span> · {t(`until ${a.lateCheckout.time} (to be confirmed)`, `hasta las ${a.lateCheckout.time} (por confirmar)`)}</p>
+              )}
+            </Card>
+          )}
 
-        {(food.length > 0 || mealDays.length > 0) && (
-          <Card icon="food" title={t("Food & meals", "Despensa y comidas")} step={3}>
-            {food.map((s) => (
-              <div key={s.title} className="arr-rv-group">
-                <p className="arr-rv-sub">{s.title}</p>
-                <List items={s.items} />
+          {/* Food & meals (unchanged) */}
+          <Card icon="food" title={t("Food & meals", "Despensa y comidas")} step={3} wide>
+            <div className="arr-rv-split">
+              <div>
+                <p className="arr-rv-sub">{t("Grocery pre-stocking", "Despensa antes de llegar")}</p>
+                {a.grocery === "yes" ? (
+                  <p className="arr-rv-line">
+                    {t("Yes – you'll choose your groceries on our grocery page.", "Sí – eliges tu despensa en nuestra página de despensa.")}{" "}
+                    <a className="arr-rv-btn" href={groceryLink} target="_blank" rel="noopener">{t("Open grocery list ↗", "Abrir lista de despensa ↗")}</a>
+                  </p>
+                ) : (
+                  <p className="arr-rv-line">{a.grocery === "no" ? t("No, thanks", "No, gracias") : "—"}</p>
+                )}
               </div>
-            ))}
-            {mealDays.length > 0 && (
-              <div className="arr-rv-days">
+              <div>
+                <p className="arr-rv-sub">{t("Allergies & diet", "Alergias y dieta")}</p>
+                {diet.length ? <List items={diet} /> : <p className="arr-rv-muted">{t("None", "Ninguna")}</p>}
+              </div>
+            </div>
+            {chefNotes.length > 0 && <p className="arr-rv-line mt-2"><b>{t("For the chef", "Para el chef")}:</b> {chefNotes.map(clean).join(" ")}</p>}
+            {mealGroups.length > 0 && (
+              <div className="arr-rv-mtable">
+                <div className="arr-rv-mrow arr-rv-mhead">
+                  <span />
+                  <span>{t("Breakfast", "Desayuno")}</span>
+                  <span>{t("Lunch", "Comida")}</span>
+                  <span>{t("Dinner", "Cena")}</span>
+                </div>
                 {mealGroups.map(({ first: { m, b, l, d }, last, days }) => {
-                  const end = new Date(`${last}T12:00:00`);
-                  const block = (kind: string, time: string, lists: { label?: string; picks: DishPick[] }[], empty: string) => (
-                    <div className="arr-rv-meal">
-                      <p className="arr-rv-meal-t">{kind} <span>{time}</span></p>
-                      {lists.every((x) => !x.picks.length) ? (
-                        <p className="arr-rv-muted">{empty}</p>
-                      ) : (
-                        lists.filter((x) => x.picks.length).map((x, i) => (
-                          <div key={i}>
-                            {x.label && <p className="arr-rv-kind">{x.label}</p>}
-                            <ul className="arr-rv-dishlist">{x.picks.map((p) => <Dish key={p.dish} p={p} />)}</ul>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  );
+                  const one = (label: string, on: boolean, time: string, text: string) =>
+                    on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}</span>) : (<span className="arr-rv-dash">—</span>);
+                  const bText = chef ? t("Menu by the chef", "Menú del chef") : dishNames([...m.breakfast.savory, ...m.breakfast.sweet]) || t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt");
+                  const lText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.lunch.dishes) || t("To be decided", "Por definir");
+                  const dText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.dinner.dishes) || t("To be decided", "Por definir");
                   return (
-                    <div key={m.date} className="arr-rv-day">
-                      <div className="arr-rv-date">
-                        {days === 1 ? (
-                          <>
-                            <span className="arr-day-wd">{wd(m.date)}</span>
-                            <span className="arr-day-num">{new Date(`${m.date}T12:00:00`).getDate()}</span>
-                            <span className="arr-day-mo">{mo(m.date)}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="arr-day-wd">{wd(m.date)} – {wd(last)}</span>
-                            <span className="arr-day-num arr-rv-range">{new Date(`${m.date}T12:00:00`).getDate()}–{end.getDate()}</span>
-                            <span className="arr-day-mo">{mo(m.date)}{mo(m.date) !== mo(last) ? `–${mo(last)}` : ""}</span>
-                            <span className="arr-rv-ndays">{t(`${days} days`, `${days} días`)}</span>
-                          </>
-                        )}
-                      </div>
-                      <div className="arr-rv-meals">
-                        {b && block(t("Breakfast", "Desayuno"), m.breakfast.time, chef ? [] : [{ label: t("Savory", "Salado"), picks: m.breakfast.savory }, { label: t("Sweet", "Dulce"), picks: m.breakfast.sweet }], chef ? t("Menu by the chef", "Menú del chef") : t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt"))}
-                        {l && block(t("Lunch", "Comida"), m.lunch.time, chef ? [] : [{ picks: m.lunch.dishes }], chef ? t("Menu by the chef", "Menú del chef") : t("Dishes to be decided", "Platillos por definir"))}
-                        {d && block(t("Dinner", "Cena"), m.dinner.time, chef ? [] : [{ picks: m.dinner.dishes }], chef ? t("Menu by the chef", "Menú del chef") : t("Dishes to be decided", "Platillos por definir"))}
-                      </div>
+                    <div key={m.date} className="arr-rv-mrow">
+                      <span className="arr-rv-mdate">
+                        {days === 1 ? `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} ${mo(m.date)}` : `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} – ${wd(last)} ${new Date(`${last}T12:00:00`).getDate()} ${mo(last)}`}
+                        {days > 1 && <small>{t(`${days} days`, `${days} días`)}</small>}
+                      </span>
+                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText)}
+                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText)}
+                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText)}
                     </div>
                   );
                 })}
               </div>
             )}
           </Card>
-        )}
 
-        {carts.length > 0 && (
-          <Card icon="cart" title={t("Golf carts", "Carritos de golf")} step={4}>
-            {carts.map((s) => (
-              <div key={s.title}>
-                {s.note && <p className="arr-rv-note">{s.note}</p>}
-                <List items={s.items} />
-              </div>
-            ))}
-          </Card>
-        )}
-
-        {a.celebrations.length > 0 && (
-          <Card icon="gift" title={t("Celebrations", "Celebraciones")} step={5}>
-            {a.celebrations.map((c) => (
-              <div key={c.id} className="arr-rv-row">
-                <div className="arr-rv-badge"><Icon d={ICONS.gift} /></div>
-                <div className="min-w-0">
-                  <p className="arr-req-title">{celebrationTitle(c, es) || t("Celebration", "Celebración")}</p>
-                  <p className="arr-req-sub">
-                    {[c.date ? fmtDate(c.date, es) : "", c.prepare.map((p) => { const k = CELEBRATION_EXTRAS.find((e) => e.key === p); return k ? (es ? k.es : k.en) : p; }).join(", "), c.notes].filter(Boolean).join(" · ")}
-                  </p>
-                </div>
-              </div>
-            ))}
-          </Card>
-        )}
-
-        {a.activities.length > 0 && (
-          <Card icon="compass" title={t("Activities & reservations", "Actividades y reservaciones")} step={5}>
-            {a.activities.map((x0) => {
-              const cat = menus.discover.find((c) => c.title.en === x0.category);
-              const act = cat?.activities.find((v) => v.title.en === x0.activity);
-              const img = act && act.image !== cat?.image ? act.image : RES_IMG[x0.activity];
-              return (
-                <div key={x0.id} className="arr-rv-row">
-                  {img ? (
-                    <span className="arr-rv-thumb"><Image src={img} alt="" fill sizes="96px" className="object-cover" /></span>
-                  ) : (
-                    <div className="arr-rv-badge"><Icon d={ICONS.compass} /></div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="arr-req-title">{actTitle(x0)}</p>
-                    <p className="arr-req-sub">{[actSummary(x0), x0.notes].filter(Boolean).join(" · ")}</p>
+          {/* Celebrations + activities */}
+          {(celRows.length > 0 || actRows.length > 0) && (
+            <Card icon="compass" title={t("Activities & celebrations", "Actividades y celebraciones")} step={5} wide>
+              {celRows.length > 0 && (
+                <div className="arr-rv-tbl arr-rv-tcel">
+                  <div className="arr-rv-tr arr-rv-th">
+                    <span>{t("Day", "Día")}</span>
+                    <span>{t("Celebration", "Celebración")}</span>
+                    <span>{t("We'll prepare", "Preparamos")}</span>
+                    <span>{t("Notes", "Notas")}</span>
                   </div>
+                  {celRows.map((c) => (
+                    <div key={c.id} className="arr-rv-tr">
+                      <span>{c.date ? shortDay(c.date) : "—"}</span>
+                      <span className="arr-rv-strong">{celebrationTitle(c, es) || t("Celebration", "Celebración")}</span>
+                      <span>{c.prepare.map((p) => { const k = CELEBRATION_EXTRAS.find((e) => e.key === p); return k ? (es ? k.es : k.en) : p; }).join(", ") || "—"}</span>
+                      <span className="arr-rv-soft">{c.notes || "—"}</span>
+                    </div>
+                  ))}
                 </div>
-              );
-            })}
-            <p className="arr-rv-muted mt-2">{t("Subject to availability. Your concierge will confirm dates, times and prices.", "Sujeto a disponibilidad. Tu concierge confirmará fechas, horarios y precios.")}</p>
-          </Card>
-        )}
-
-        {notes.length > 0 && (
-          <Card icon="note" title={t("Other notes", "Otras notas")} step={5}>
-            <p className="arr-rv-text">{notes[0].items.join("\n")}</p>
-          </Card>
-        )}
-
-        {charges.length > 0 && (
-          <section className="arr-rv-card arr-rv-charges">
-            <div className="arr-rv-head">
-              <Icon d={ICONS.receipt} />
-              <h2 className="arr-rv-title">{t("Estimated charges", "Cargos estimados")}</h2>
-            </div>
-            <div className="arr-rv-body">
-              {charges.map((x) => (
-                <div key={x.key} className="arr-rv-charge">
-                  <div className="min-w-0">
-                    <p className="arr-rv-charge-n">{es ? x.name : x.nameEn || x.name}</p>
-                    <p className="arr-req-sub">{[es ? x.when : x.whenEn || x.when, es ? x.detail : x.detailEn || x.detail].filter((v) => v && v !== "—").join(" · ")}</p>
+              )}
+              {actRows.length > 0 && (
+                <div className={`arr-rv-tbl arr-rv-tact${celRows.length ? " mt-3" : ""}`}>
+                  <div className="arr-rv-tr arr-rv-th">
+                    <span>{t("Day", "Día")}</span>
+                    <span>{t("Activity", "Actividad")}</span>
+                    <span>{t("Time", "Hora")}</span>
+                    <span>{t("People", "Personas")}</span>
+                    <span>{t("Notes", "Notas")}</span>
                   </div>
-                  <span className="arr-rv-amt">{mxn(x.cost || 0)}</span>
+                  {actRows.map((x) => (
+                    <div key={x.id} className="arr-rv-tr">
+                      <span>{x.day}</span>
+                      <span className="arr-rv-strong">{x.name}</span>
+                      <span>{x.time || "—"}</span>
+                      <span>{x.people || "—"}</span>
+                      <span className="arr-rv-soft">{x.notes || "—"}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="arr-rv-muted mt-2">{t("Subject to availability. Your concierge will confirm dates, times and prices.", "Sujeto a disponibilidad. Tu concierge confirmará fechas, horarios y precios.")}</p>
+            </Card>
+          )}
+
+          {carts.length > 0 && (
+            <Card icon="cart" title={t("Golf carts", "Carritos de golf")} step={4}>
+              {carts.map((s) => (
+                <div key={s.title}>
+                  {s.note && <p className="arr-rv-muted">{s.note}</p>}
+                  <List items={s.items} />
                 </div>
               ))}
-              <div className="arr-rv-total">
-                <span>{t("Estimated total", "Total estimado")}</span>
-                <span>{mxn(total)}</span>
-              </div>
-              <p className="arr-rv-muted">
-                {t(`Plus ${VAT_PCT}% VAT. Groceries, activities and anything to be quoted are added when confirmed.`, `Más ${VAT_PCT}% de IVA. La despensa, las actividades y lo que esté por cotizar se suman al confirmarse.`)}
-              </p>
+            </Card>
+          )}
+
+          {notes.length > 0 && (
+            <Card icon="note" title={t("Other notes", "Otras notas")} step={5} wide={carts.length === 0}>
+              <p className="arr-rv-text">{notes[0].items.join("\n")}</p>
+            </Card>
+          )}
+        </div>
+
+        <aside className="arr-rv2-side">
+          <div className="arr-rv-hero arr-rv2-hero">
+            <p className="arr-rv-eyebrow">{t("Your stay", "Tu estancia")}</p>
+            <p className="arr-rv-villa">{r.villa}</p>
+            <p className="arr-rv-dates">{fmtDate(r.checkIn, es)} → {fmtDate(r.checkOut, es, true)}</p>
+            <div className="arr-rv-stats">
+              <span><b>{nights}</b>{t(nights === 1 ? "night" : "nights", nights === 1 ? "noche" : "noches")}</span>
+              {people.length > 0 && <span><b>{people.length}</b>{t(people.length === 1 ? "guest" : "guests", people.length === 1 ? "huésped" : "huéspedes")}</span>}
+              {mealDays.length > 0 && <span><b>{mealDays.length}</b>{t("days of meals", "días de comidas")}</span>}
+              {requests > 0 && <span><b>{requests}</b>{t(requests === 1 ? "activity" : "activities", requests === 1 ? "actividad" : "actividades")}</span>}
             </div>
-          </section>
-        )}
+          </div>
+
+          {open.length > 0 && (
+            <div className="arr-rv-open">
+              <p className="arr-rv-sub">{t("Still open", "Pendiente")}</p>
+              <ul>{open.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <p className="arr-rv-muted">{t("You can send it now or later to your concierge.", "Puedes enviarlo ahora o después a tu concierge.")}</p>
+            </div>
+          )}
+
+          {charges.length > 0 && (
+            <section className="arr-rv-card arr-rv-charges">
+              <div className="arr-rv-head">
+                <Icon d={ICONS.receipt} />
+                <h2 className="arr-rv-title">{t("Estimated charges", "Cargos estimados")}</h2>
+              </div>
+              <div className="arr-rv-body">
+                {chargeGroups.map((g) => (
+                  <div key={g.name} className="arr-rv-charge">
+                    <p className="arr-rv-charge-n">{g.name}{g.n > 1 && <span className="arr-rv-soft"> ({g.n})</span>}</p>
+                    <span className="arr-rv-amt">{mxn(g.sum)}</span>
+                  </div>
+                ))}
+                <div className="arr-rv-total">
+                  <span>{t("Estimated total", "Total estimado")}</span>
+                  <span>{mxn(total)}</span>
+                </div>
+                <p className="arr-rv-muted">
+                  {t(`Plus ${VAT_PCT}% VAT. Groceries, activities and anything to be quoted are added when confirmed.`, `Más ${VAT_PCT}% de IVA. La despensa, las actividades y lo que esté por cotizar se suman al confirmarse.`)}
+                </p>
+                {charges.length > chargeGroups.length && (
+                  <details className="arr-rv-break">
+                    <summary>{t("See breakdown", "Ver desglose")}</summary>
+                    {charges.map((x) => (
+                      <div key={x.key} className="arr-rv-bline">
+                        <span>{es ? x.name : x.nameEn || x.name} <span className="arr-rv-soft">· {es ? x.when : x.whenEn || x.when}</span></span>
+                        <span>{mxn(x.cost || 0)}</span>
+                      </div>
+                    ))}
+                  </details>
+                )}
+              </div>
+            </section>
+          )}
+
+          <div className="arr-rv-confirm">{confirm}</div>
+        </aside>
       </div>
     );
   };
@@ -1454,7 +1680,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const last = step === STEPS.length - 1;
 
   return (
-    <div className="mr-villa gro-details arr-wrap">
+    <div className={`mr-villa gro-details arr-wrap${last ? " arr-wide" : ""}`}>
       {/* Progress */}
       <div className="arr-progress">
         <div className="flex items-center justify-between">
@@ -2396,7 +2622,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
         <section>
           <h1 className="arr-h1">{t("Review & confirm", "Revisar y confirmar")}</h1>
           <p className="arr-p">{t("Please check everything. Tap “Edit” on any section to change it.", "Revisa todo. Toca “Editar” en cualquier sección para cambiarla.")}</p>
-          {reviewView()}
+          {reviewView(
+            <>
           <div className="iq-field mt-5"><span className="iq-label">{t("Type your full name to confirm", "Escribe tu nombre completo para confirmar")}</span>
             <input className="iq-input" value={a.confirmName} onChange={(e) => up((x) => ({ ...x, confirmName: e.target.value }))} autoComplete="name" /></div>
           <label className="arr-toggle mt-2">
@@ -2407,6 +2634,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <button type="button" className="arr-primary" disabled={sending} onClick={submit}>
             {sending ? t("Sending…", "Enviando…") : t("Confirm & send to my concierge", "Confirmar y enviar a mi concierge")}
           </button>
+            </>
+          )}
         </section>
       )}
 
