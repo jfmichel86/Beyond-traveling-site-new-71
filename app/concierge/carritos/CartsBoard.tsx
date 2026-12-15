@@ -260,7 +260,7 @@ export default function CartsBoard({ units: initialUnits, fleet: initialFleet, r
   const sendToAndres = async () => {
     const pending = upcoming.filter((u) => u.suggested && u.target !== "ext" && u.from <= iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6, 12))).length;
     const extra = pending ? `\n\nOjo: ${pending} ${pending === 1 ? "pedido de esta semana sigue" : "pedidos de esta semana siguen"} solo sugerido${pending === 1 ? "" : "s"} y no ${pending === 1 ? "va" : "van"} en el correo. Confírmalos primero si ya están decididos.` : "";
-    if (!window.confirm(`¿Enviar a Andrés (andres@beyondtravelingmx.com) las entregas y recolecciones de Carrito 1 y Carrito 2 de los próximos 7 días?${extra}`)) return;
+    if (!window.confirm(`¿Enviar a Andrés (andres@beyondtravelingmx.com) las entregas y recolecciones de ${FLEET.map((c) => c.name).join(" y ")} de los próximos 7 días?${extra}`)) return;
     if (demo) { setMailState("Vista de prueba: no se envió"); return; }
     setMailState("Enviando…");
     try {
@@ -365,7 +365,7 @@ export default function CartsBoard({ units: initialUnits, fleet: initialFleet, r
   const listed = plan.filter((u) => showPast || u.to >= today).sort((a, b) => a.from.localeCompare(b.from) || a.guest.localeCompare(b.guest) || a.n - b.n);
 
   const seg = (on: boolean, suggested: boolean) =>
-    `min-h-[34px] border px-2.5 text-[12.5px] ${on ? (suggested ? "border-dashed border-bt-navy bg-bt-cream font-semibold text-bt-navy" : "border-bt-navy bg-bt-navy font-semibold text-white") : "border-bt-sand-dark bg-white text-bt-navy hover:border-bt-navy"}`;
+    `min-h-[34px] whitespace-nowrap border px-2.5 text-[12.5px] ${on ? (suggested ? "border-dashed border-bt-navy bg-bt-cream font-semibold text-bt-navy" : "border-bt-navy bg-bt-navy font-semibold text-white") : "border-bt-sand-dark bg-white text-bt-navy hover:border-bt-navy"}`;
 
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-6 px-5 pb-16 pt-8 sm:px-6">
@@ -373,9 +373,9 @@ export default function CartsBoard({ units: initialUnits, fleet: initialFleet, r
       {error && <p role="alert" className="border-l-2 border-[#8A4B12] bg-white px-4 py-3 text-[14px] text-[#8A4B12]">{error}</p>}
 
       <div>
-        <h1 className="m-0 font-serif text-[44px] font-medium leading-none text-bt-navy">Carritos de golf</h1>
+        <h1 className="m-0 font-serif text-[44px] font-medium leading-none text-bt-navy">Chisco Carts</h1>
         <p className="m-0 mt-2 max-w-[760px] text-[14px] text-bt-charcoal-light">
-          Nuestros 2 carritos de 6 pasajeros para los huéspedes que piden un carrito adicional. Los pedidos de 6 pasajeros tienen prioridad; si un carrito queda libre, puede ir a un pedido de 4 y se cobra como de 4. Lo que no cabe va con el proveedor externo.
+          Nuestros 2 carritos de 6 pasajeros ({FLEET.map((c) => c.name).join(" y ")}) para los huéspedes que piden un carrito adicional. Los pedidos de 6 pasajeros tienen prioridad; si un carrito queda libre, puede ir a un pedido de 4 y se cobra como de 4. Lo que no cabe va con el proveedor externo.
         </p>
       </div>
 
@@ -565,14 +565,14 @@ export default function CartsBoard({ units: initialUnits, fleet: initialFleet, r
             Incluir pedidos pasados
           </label>
         </div>
-        <div className="hidden grid-cols-[150px_1.4fr_120px_110px_1.9fr_110px] gap-4 bg-bt-cream px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-bt-charcoal-light lg:grid">
+        <div className="hidden grid-cols-[140px_1.2fr_105px_105px_2.3fr_130px] gap-4 bg-bt-cream px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-bt-charcoal-light lg:grid">
           <span>Fechas</span><span>Huésped</span><span>Pidió</span><span>Cobro</span><span>Va con</span><span>Estado</span>
         </div>
         {listed.length === 0 && <p className="px-5 py-6 text-[14px] text-bt-charcoal-light">Ningún huésped ha pedido un carrito adicional.</p>}
         {listed.map((u) => {
           const off = isOff(u.status);
           return (
-            <div key={u.unit} id={`u-${u.unit}`} className={`grid scroll-mt-24 grid-cols-1 gap-2 border-t border-bt-sand/70 px-5 py-3 text-[13.5px] lg:grid-cols-[150px_1.4fr_120px_110px_1.9fr_110px] lg:items-start lg:gap-4 ${off ? "opacity-60" : ""}`}>
+            <div key={u.unit} id={`u-${u.unit}`} className={`grid scroll-mt-24 grid-cols-1 gap-2 border-t border-bt-sand/70 px-5 py-3 text-[13.5px] lg:grid-cols-[140px_1.2fr_105px_105px_2.3fr_130px] lg:items-start lg:gap-4 ${off ? "opacity-60" : ""}`}>
               <span className="flex flex-col">
                 <span className="text-bt-navy">{d(u.from)} → {d(u.to)}</span>
                 <span className="text-[12px] text-bt-charcoal-light">{u.days} {u.days === 1 ? "día" : "días"}</span>
