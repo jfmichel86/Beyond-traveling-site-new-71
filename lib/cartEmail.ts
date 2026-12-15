@@ -1,5 +1,5 @@
 // Email to Andrés (who delivers and picks up our golf carts): deliveries and
-// pick-ups of Carrito 1 and Carrito 2 in a date range. Only carts the concierge
+// pick-ups of our two carts (Carro de Paco, Carro de Oscar) in a date range. Only carts the concierge
 // has assigned (suggestions can still change, so they're left out).
 // Sent from the Carritos tab (button), every Sunday (next 7 days) and every
 // evening when there's something the next day (app/api/cron/carritos).
@@ -55,8 +55,8 @@ export function renderCartEmail(o: { units: CartUnit[]; data: CartFleetData; fro
   for (const m of moves) { if (!byDay.has(m.date)) byDay.set(m.date, []); byDay.get(m.date)!.push(m); }
   const range = o.from === o.to ? fmtDate(o.from, true) : `${fmtDate(o.from, true)} al ${fmtDate(o.to, true)}`;
   const subject = moves.length
-    ? `Carritos de golf · ${o.title} · ${moves.length} ${moves.length === 1 ? "movimiento" : "movimientos"} (${range})`
-    : `Carritos de golf · ${o.title} · sin entregas ni recolecciones (${range})`;
+    ? `Chisco Carts · ${o.title} · ${moves.length} ${moves.length === 1 ? "movimiento" : "movimientos"} (${range})`
+    : `Chisco Carts · ${o.title} · sin entregas ni recolecciones (${range})`;
 
   const row = (m: Move) => {
     const sameDay = (byDay.get(m.date) || []).some((x) => x !== m && x.cart === m.cart && x.kind !== m.kind);
@@ -84,19 +84,19 @@ export function renderCartEmail(o: { units: CartUnit[]; data: CartFleetData; fro
 
   const html = `<!doctype html><html><body style="margin:0;padding:0;background:#ffffff">
   <div style="max-width:600px;margin:0 auto;padding:28px 22px">
-    <p style="margin:0;font-family:${SANS};font-size:11px;letter-spacing:3px;color:${GOLD}">BEYOND TRAVELING · CARRITOS DE GOLF</p>
+    <p style="margin:0;font-family:${SANS};font-size:11px;letter-spacing:3px;color:${GOLD}">CHISCO CARTS · BEYOND TRAVELING</p>
     <p style="margin:6px 0 4px;font-family:${SERIF};font-size:24px;color:${NAVY}">${esc(o.title)}</p>
     <p style="margin:0 0 18px;font-family:${SANS};font-size:14px;color:${GREY}">${esc(range)}</p>
     <p style="margin:0;font-family:${SANS};font-size:12px;letter-spacing:2px;color:${GOLD}">DÓNDE ESTÁN AL INICIO (${esc(fmtDate(o.from, true).toUpperCase())})</p>
     ${status}
-    ${moves.length ? days : `<p style="margin:22px 0 0;font-family:${SANS};font-size:15px;color:${INK}">No hay entregas ni recolecciones de Carrito 1 ni Carrito 2 en estas fechas.</p>`}
+    ${moves.length ? days : `<p style="margin:22px 0 0;font-family:${SANS};font-size:15px;color:${INK}">No hay entregas ni recolecciones de ${esc(FLEET.map((c) => c.name).join(" ni "))} en estas fechas.</p>`}
     <p style="margin:28px 0 0;padding-top:14px;border-top:1px solid ${RULE};font-family:${SANS};font-size:12px;line-height:1.6;color:${GREY}">
       Solo incluye los carritos ya asignados por el concierge. Si algo cambia, responde a este correo.
     </p>
   </div></body></html>`;
 
   const text = [
-    `CARRITOS DE GOLF · ${o.title} · ${range}`,
+    `CHISCO CARTS · ${o.title} · ${range}`,
     "",
     ...now.map((x) => `${x.cart}: ${x.text}`),
     "",

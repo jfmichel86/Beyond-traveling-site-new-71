@@ -5,7 +5,7 @@
 //
 // Rules
 // - Every extra cart a guest asks for is one "unit" (2 × 4-passenger = 2 units).
-// - The concierge assigns each unit to Carrito 1, Carrito 2 or an outside supplier.
+// - The concierge assigns each unit to Carro de Paco, Carro de Oscar or an outside supplier.
 //   Units not assigned yet get a suggestion: 6-passenger requests first, then
 //   4-passenger ones, each to a cart that's free on those dates; otherwise outside supplier.
 // - A 4-passenger request served with one of our 6-passenger carts is charged as 4-passenger.
@@ -16,13 +16,13 @@ import { GOLF_CARTS, seasonFor, type CartSize } from "@/lib/arrival";
 import { isOff, type ServiceStatus } from "@/lib/conciergeServices";
 
 export const FLEET = [
-  { id: "c1", name: "Carrito 1", seats: 6 },
-  { id: "c2", name: "Carrito 2", seats: 6 },
+  { id: "c1", name: "Carro de Paco", seats: 6 },
+  { id: "c2", name: "Carro de Oscar", seats: 6 },
 ] as const;
 export type FleetId = (typeof FLEET)[number]["id"];
 /** Where a unit goes: one of our carts, or an outside supplier. */
 export type CartTarget = FleetId | "ext";
-export const TARGET_LABEL: Record<CartTarget, string> = { c1: "Carrito 1", c2: "Carrito 2", ext: "Proveedor externo" };
+export const TARGET_LABEL: Record<CartTarget, string> = { c1: FLEET[0].name, c2: FLEET[1].name, ext: "Proveedor externo" };
 
 export type CartUnit = {
   /** `${reservationId}|${serviceKey}` — one cart = one service of the rental. */
