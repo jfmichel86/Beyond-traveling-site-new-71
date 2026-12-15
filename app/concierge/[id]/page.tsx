@@ -100,6 +100,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         }}
         initial={{ services: servicesOf(r), generalNotes: r.generalNotes, addVat: r.addVat }}
         unsaved={!r.services.length && servicesOf(r).length > 0}
+        canReset={!!r.submittedAt || !!r.draft || !!r.grocery || r.services.length > 0}
         archived={r.archived ? `Archivada${r.archivedAt ? ` el ${fmtDate(r.archivedAt.slice(0, 10), true)}` : ""}${r.archivedBy ? ` por ${r.archivedBy}` : ""}.` : ""}
       />
     </>

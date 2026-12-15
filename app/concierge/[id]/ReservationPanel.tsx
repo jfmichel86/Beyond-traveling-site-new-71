@@ -63,6 +63,8 @@ type Props = {
   setup: { initial: StaySetup; partner: boolean; saved: boolean; submitted: boolean; remembered: string };
   /** Archived: hidden from the lists. Text like "Archivada el 25 nov por ana@…", or "" when active. */
   archived: string;
+  /** The guide has answers, a draft, a grocery list or services that "Reiniciar guía" would erase. */
+  canReset: boolean;
 };
 
 export default function ReservationPanel(p: Props) {
@@ -74,6 +76,7 @@ export default function ReservationPanel(p: Props) {
   const [remind, setRemind] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [grRemind, setGrRemind] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [archiving, setArchiving] = useState<"idle" | "working" | "error">("idle");
+  const [resetting, setResetting] = useState<"idle" | "working" | "error">("idle");
   const router = useRouter();
   const first = useRef(true);
 
@@ -213,6 +216,29 @@ export default function ReservationPanel(p: Props) {
     }
   };
 
+  const resetGuide = async () => {
+    const typed = window.prompt(
+      `¿Reiniciar la guía de llegada de ${p.guest}?\n\n` +
+        "Se borran las respuestas de la guía, el borrador, la lista de despensa, los servicios de esta renta y el historial de recordatorios. " +
+        "El huésped verá la guía vacía con el mismo enlace y los recordatorios automáticos vuelven a empezar. " +
+        "Lo que incluye la renta y las notas generales se quedan.\n\nNo se puede deshacer. Escribe REINICIAR para confirmar."
+    );
+    if (typed === null) return;
+    if (typed.trim().toUpperCase() !== "REINICIAR") {
+      window.alert("No se reinició: hay que escribir REINICIAR.");
+      return;
+    }
+    setResetting("working");
+    try {
+      const res = await fetch(`/api/concierge/reservations/${encodeURIComponent(p.id)}/reset`, { method: "POST" });
+      if (!res.ok) throw new Error();
+      setResetting("idle");
+      window.location.reload();
+    } catch {
+      setResetting("error");
+    }
+  };
+
   const t = serviceTotals(services, addVat);
   const pct = t.active ? Math.round((t.confirmed / t.active) * 100) : 0;
 
@@ -236,6 +262,9 @@ export default function ReservationPanel(p: Props) {
             {archiving === "working" ? "Restaurando…" : "Restaurar"}
           </button>
         </div>
+      )}
+      {resetting === "error" && (
+        <p role="alert" className="border-l-2 border-[#8A4B12] bg-white px-4 py-3 text-[14px] text-[#8A4B12]">No se pudo reiniciar la guía. Revisa tu conexión e intenta de nuevo.</p>
       )}
       {archiving === "error" && (
         <p role="alert" className="border-l-2 border-[#8A4B12] bg-white px-4 py-3 text-[14px] text-[#8A4B12]">No se pudo cambiar. Revisa tu conexión e intenta de nuevo.</p>
@@ -261,6 +290,17 @@ export default function ReservationPanel(p: Props) {
           >
             Itinerario PDF
           </Link>
+          {p.canReset && (
+            <button
+              type="button"
+              onClick={resetGuide}
+              disabled={resetting === "working" || p.demo}
+              title={p.demo ? "No disponible en la vista de prueba" : "Borrar lo que se contestó en la guía (por ejemplo, después de una prueba)"}
+              className="flex min-h-[44px] items-center border border-bt-sand-dark bg-white px-4 text-[13px] font-semibold text-bt-charcoal-light hover:border-[#8A4B12] hover:text-[#8A4B12] disabled:opacity-60"
+            >
+              {resetting === "working" ? "Reiniciando…" : "Reiniciar guía"}
+            </button>
+          )}
           {!p.archived && (
             <button
               type="button"
