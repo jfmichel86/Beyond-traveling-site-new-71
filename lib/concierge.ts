@@ -12,6 +12,7 @@ import type { ArrivalAnswers, Reservation, StaySetup } from "@/lib/arrival";
 import { normalizeAnswers, villaKey } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 import type { GroceryList, SavedGroceryList } from "@/lib/groceryList";
+import type { CartFleetData } from "@/lib/golfCarts";
 
 const DATASET = process.env.SANITY_CONCIERGE_DATASET || "concierge";
 const API = "2024-01-01";
@@ -355,4 +356,18 @@ export async function sendViaSheet(m: { email: string; subject: string; html: st
   } finally {
     clearTimeout(timer);
   }
+}
+
+// ─── Our golf carts (Carritos tab) ───────────────────────────────────────────
+
+const CART_FLEET_ID = "cartFleet";
+
+/** Which of our carts each requested cart goes to, and the dates a cart is out of service. */
+export async function getCartFleet(): Promise<CartFleetData> {
+  const doc = await query<Partial<CartFleetData> | null>(`*[_id == $id][0]{ assignments, blocks }`, { id: CART_FLEET_ID });
+  return { assignments: doc?.assignments || [], blocks: doc?.blocks || [] };
+}
+
+export async function saveCartFleet(data: CartFleetData) {
+  await mutate([{ createOrReplace: { _id: CART_FLEET_ID, _type: "cartFleet", ...data, updatedAt: new Date().toISOString() } }]);
 }

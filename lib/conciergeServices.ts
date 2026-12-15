@@ -8,6 +8,7 @@
 import {
   type ArrivalAnswers,
   type Reservation,
+  type CartSize,
   VEHICLES,
   vehicleName,
   GOLF_CARTS,
@@ -32,15 +33,27 @@ import {
   mealOffered,
 } from "@/lib/arrival";
 
-export type ServiceStatus = "pending" | "requested" | "confirmed" | "unavailable";
+export type ServiceStatus = "pending" | "requested" | "confirmed" | "unavailable" | "cancelled";
 
-export const STATUS_ORDER: ServiceStatus[] = ["pending", "requested", "confirmed", "unavailable"];
+export const STATUS_ORDER: ServiceStatus[] = ["pending", "requested", "confirmed", "unavailable", "cancelled"];
 export const STATUS_LABEL: Record<ServiceStatus, string> = {
   pending: "Pendiente",
   requested: "Solicitado",
   confirmed: "Confirmado",
   unavailable: "No disponible",
+  cancelled: "Cancelado",
 };
+/** Pill colours of each status (panel). */
+export const STATUS_STYLE: Record<ServiceStatus, string> = {
+  pending: "bg-bt-sand text-[#4A4E55]",
+  requested: "bg-[#DCE6F2] text-bt-navy",
+  confirmed: "bg-[#DDEEDF] text-[#1F6B3A]",
+  unavailable: "bg-[#F6E0CF] text-[#8A4B12]",
+  cancelled: "bg-[#E4E4E4] text-[#5A5E65]",
+};
+/** Not happening (not available, or cancelled): left out of totals, charges and cart planning. */
+export const isOff = (s: ServiceStatus) => s === "unavailable" || s === "cancelled";
+
 
 export type ConciergeService = {
   _key: string; // Sanity array key
@@ -55,6 +68,8 @@ export type ConciergeService = {
   notes: string;
   charge: boolean; // charged at check-out
   guestRemoved?: boolean; // the guest no longer asks for it (kept because the concierge had worked on it)
+  /** Extra golf cart (one cart per service): size asked for and dates, for the "Carritos" tab. */
+  cart?: { size: CartSize; from: string; to: string };
   // English versions, for the guest's statement (services from the guide only)
   nameEn?: string;
   detailEn?: string;
@@ -208,17 +223,21 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
 
   // Extra golf carts
   const season = seasonFor(r.checkIn);
+  // One service per cart, so each cart has its own status (2 carts = 2 services)
   for (const g of a.carts) {
     const days = daysBetween(g.from, g.to);
-    add({
-      key: `cart-${g.id}`,
-      name: t("Extra golf cart", "Carrito de golf adicional"),
-      detail: t(`${g.qty} × ${g.size}-passenger · ${days} ${days === 1 ? "day" : "days"}`, `${g.qty} × ${g.size} pasajeros · ${days} ${days === 1 ? "día" : "días"}`),
-      when: `${d(g.from)} → ${d(g.to)}`,
-      sortDate: g.from,
-      cost: GOLF_CARTS[season][g.size] * g.qty * days,
-      charge: true,
-    });
+    const qty = Math.max(1, g.qty);
+    for (let n = 1; n <= qty; n++)
+      add({
+        key: qty > 1 ? `cart-${g.id}-${n}` : `cart-${g.id}`,
+        name: qty > 1 ? t(`Extra golf cart (${n} of ${qty})`, `Carrito de golf adicional (${n} de ${qty})`) : t("Extra golf cart", "Carrito de golf adicional"),
+        detail: t(`${g.size}-passenger · ${days} ${days === 1 ? "day" : "days"}`, `${g.size} pasajeros · ${days} ${days === 1 ? "día" : "días"}`),
+        when: `${d(g.from)} → ${d(g.to)}`,
+        sortDate: g.from,
+        cost: GOLF_CARTS[season][g.size] * days,
+        charge: true,
+        cart: { size: g.size, from: g.from, to: g.to },
+      });
   }
 
   // Celebrations
@@ -263,11 +282,30 @@ export function mergeServices(existing: ConciergeService[], fresh: Draft[]): Con
   const byKey = new Map(existing.map((s) => [s.key, s]));
   const out: ConciergeService[] = [];
   const seen = new Set<string>();
+  // Several carts used to be ONE service ("cart-<id>"); now each cart is its own ("cart-<id>-1", "-2"…).
+  // The new ones start with the old one's status, notes and cost (split by carts).
+  const splitCount = new Map<string, number>();
+  for (const f of fresh) {
+    const m = f.key.match(/^(cart-.+)-(\d+)$/);
+    if (m) splitCount.set(m[1], (splitCount.get(m[1]) || 0) + 1);
+  }
   for (const f of fresh) {
     seen.add(f.key);
     const old = byKey.get(f.key);
+    const m = f.key.match(/^(cart-.+)-(\d+)$/);
+    const parent = !old && m ? byKey.get(m[1]) : undefined;
+    if (parent) seen.add(parent.key);
     if (old)
-      out.push({ ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, guestRemoved: false });
+      out.push({ ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false });
+    else if (parent)
+      out.push({
+        _key: randKey(),
+        status: parent.status,
+        notes: parent.notes,
+        ...f,
+        cost: parent.cost != null ? Math.round((parent.cost / (splitCount.get(m![1]) || 1)) * 100) / 100 : f.cost,
+        charge: parent.charge,
+      } as ConciergeService);
     else
       out.push({ _key: randKey(), status: "pending", notes: "", ...f } as ConciergeService);
   }
@@ -301,7 +339,7 @@ export function newManualService(date: string): ConciergeService {
 
 /** Progress and the check-out total. */
 export function serviceTotals(list: ConciergeService[], addVat: boolean) {
-  const active = list.filter((s) => s.status !== "unavailable" && !s.guestRemoved);
+  const active = list.filter((s) => !isOff(s.status) && !s.guestRemoved);
   const confirmed = active.filter((s) => s.status === "confirmed");
   const charged = active.filter((s) => s.charge && (s.cost ?? 0) > 0);
   const subtotal = charged.reduce((n, s) => n + (s.cost ?? 0), 0);

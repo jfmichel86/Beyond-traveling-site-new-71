@@ -3,6 +3,7 @@
 import type { PanelReservation, RememberedSetup } from "@/lib/concierge";
 import { STANDARD_SETUP } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
+import type { CartFleetData, CartUnit } from "@/lib/golfCarts";
 
 const svc = (key: string, name: string, detail: string, when: string, sortDate: string, status: ConciergeService["status"], cost: number | null, notes = "", charge = true): ConciergeService => ({
   _key: key, key, source: "guide", name, detail, when, sortDate, status, cost, notes, charge,
@@ -72,4 +73,26 @@ export const DEMO_VILLA_SETUPS: Record<string, RememberedSetup> = {
     updatedBy: "concierge@beyondtravelingmx.com",
     setup: { ...STANDARD_SETUP, carts4: 1, carts6: 1, kitchen: "chef", breakfast: true, lunch: false, dinner: true, extraMeals: true, extraMealsMxn: null, checkInTime: "4:00 pm", checkOutTime: "12:00 pm" },
   },
+};
+
+/** Sample extra-cart requests for the "Carritos" tab (local preview only). */
+const unit = (id: string, guest: string, villa: string, from: string, to: string, size: "4" | "6", n: number, of: number, amount: number, status: CartUnit["status"] = "pending", manual = false): CartUnit => {
+  const key = manual ? `manual-cart-${id}-${n}` : of > 1 ? `cart-r${id}-${n}` : `cart-r${id}`;
+  return {
+    unit: `booking-${id}|${key}`, reservationId: `booking-${id}`, bookingId: id, serviceKey: key,
+    guest, villa, from, to, days: Math.round((new Date(`${to}T12:00:00`).getTime() - new Date(`${from}T12:00:00`).getTime()) / 86400000), size, n, of, amount, status, manual,
+  };
+};
+export const DEMO_CART_UNITS: CartUnit[] = [
+  unit("BK-0052", "Alex Johnson", "Villa Brezza", "2026-12-19", "2026-12-26", "4", 1, 1, 12600, "confirmed"),
+  unit("BK-0055", "Familia Ortega", "Las Palmas 28", "2026-12-27", "2027-01-03", "6", 1, 2, 15400),
+  unit("BK-0055", "Familia Ortega", "Las Palmas 28", "2026-12-27", "2027-01-03", "6", 2, 2, 15400),
+  unit("BK-0060", "Sarah Kim", "Casa Paraíso - PF A1", "2026-12-28", "2027-01-02", "4", 1, 1, 9000),
+  unit("MR-0001", "Laura Méndez", "La Punta 15", "2027-01-10", "2027-01-17", "4", 1, 1, 12600),
+  unit("BK-0061", "Tom Becker", "Villa Llamas - PFGV1", "2027-01-15", "2027-01-20", "6", 1, 1, 11000),
+  unit("BK-0045", "Abby Tabel", "Villa Amore – Iyari B13", "2026-12-22", "2026-12-26", "6", 1, 1, 8800, "requested", true),
+];
+export const DEMO_CART_FLEET: CartFleetData = {
+  assignments: [{ _key: "a1", unit: "booking-BK-0052|cart-rBK-0052", cart: "c1", by: "concierge@beyondtravelingmx.com", at: "2026-12-10T16:00:00Z" }],
+  blocks: [{ _key: "b1", cart: "c2", from: "2027-01-05", to: "2027-01-07", reason: "Servicio de baterías" }],
 };
