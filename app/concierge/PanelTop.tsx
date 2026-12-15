@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 
 /** Navy bar at the top of every concierge page. */
-export default function PanelTop({ email, back, active }: { email?: string; back?: { href: string; label: string }; active?: "rentas" | "servicios" }) {
+export default function PanelTop({ email, back, active }: { email?: string; back?: { href: string; label: string }; active?: "rentas" | "servicios" | "carritos" }) {
   const nav = (href: string, label: string, on: boolean) => (
     <Link href={href} className={`border-b-2 pb-0.5 text-[13px] no-underline ${on ? "border-bt-gold-light text-white" : "border-transparent text-bt-mist hover:text-white"}`}>
       {label}
@@ -19,6 +19,7 @@ export default function PanelTop({ email, back, active }: { email?: string; back
           <nav className="ml-2 flex items-center gap-4" aria-label="Secciones">
             {nav("/concierge", "Rentas", active === "rentas")}
             {nav("/concierge/servicios", "Servicios", active === "servicios")}
+            {nav("/concierge/carritos", "Carritos", active === "carritos")}
           </nav>
         )}
       </div>

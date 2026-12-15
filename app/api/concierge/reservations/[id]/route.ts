@@ -9,6 +9,13 @@ export const dynamic = "force-dynamic";
 
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
 
+const cartOf = (v: unknown): ConciergeService["cart"] | null => {
+  if (!v || typeof v !== "object") return null;
+  const c = v as Record<string, unknown>;
+  const date = (x: unknown) => typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x);
+  return (c.size === "4" || c.size === "6") && date(c.from) && date(c.to) ? { size: c.size, from: c.from as string, to: c.to as string } : null;
+};
+
 function clean(list: unknown): ConciergeService[] | null {
   if (!Array.isArray(list) || list.length > 200) return null;
   const out: ConciergeService[] = [];
@@ -32,6 +39,7 @@ function clean(list: unknown): ConciergeService[] | null {
       notes: str(x.notes, 1000),
       charge: x.charge !== false,
       ...(x.guestRemoved ? { guestRemoved: true } : {}),
+      ...(cartOf(x.cart) ? { cart: cartOf(x.cart)! } : {}),
       ...(typeof x.nameEn === "string" ? { nameEn: str(x.nameEn, 200), detailEn: str(x.detailEn, 600), whenEn: str(x.whenEn, 200) } : {}),
     });
   }

@@ -3,12 +3,13 @@ import { conciergeReady, getReservationById, getVillaSetup, listReservations, ty
 import { DEMO_PANEL, DEMO_VILLA_SETUPS } from "@/lib/conciergeDemo";
 import { mergeServices, servicesFromAnswers, serviceTotals } from "@/lib/conciergeServices";
 import { fmtDate, needsSetup, villaKey } from "@/lib/arrival";
+import { cartPrice, daysBetween, type CartUnit } from "@/lib/golfCarts";
 
 export const isDemo = () => !conciergeReady();
 
-/** A reservation's services: the saved ones, or built from the guest's answers if the concierge hasn't opened it yet. */
+/** A reservation's services: the saved ones (with the concierge's work) brought up to date with the guest's answers. */
 export const servicesOf = (r: PanelReservation) =>
-  r.services.length || !r.answers ? r.services : mergeServices([], servicesFromAnswers(r, r.answers));
+  r.answers ? mergeServices(r.services, servicesFromAnswers(r, r.answers)) : r.services;
 
 export async function loadAll(): Promise<PanelReservation[]> {
   return isDemo() ? DEMO_PANEL : listReservations();
@@ -66,3 +67,34 @@ export function rowOf(r: PanelReservation) {
   };
 }
 export type Row = ReturnType<typeof rowOf>;
+
+/** Every extra golf cart asked for in the active rentals (one per service), for the "Carritos" tab. */
+export function cartUnitsOf(all: PanelReservation[]): CartUnit[] {
+  return all
+    .filter((r) => !r.archived)
+    .flatMap((r) => {
+      const carts = servicesOf(r).filter((s) => s.cart && !s.guestRemoved);
+      return carts.map((s) => {
+        const c = s.cart!;
+        const m = s.key.match(/^(cart-.+)-(\d+)$/);
+        const of = m ? carts.filter((x) => x.key.startsWith(`${m[1]}-`)).length : 1;
+        return {
+          unit: `${r.id}|${s.key}`,
+          reservationId: r.id,
+          bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+          serviceKey: s.key,
+          guest: r.answers?.main.name || r.guestName,
+          villa: r.villa,
+          from: c.from,
+          to: c.to,
+          days: daysBetween(c.from, c.to),
+          size: c.size,
+          n: m ? Number(m[2]) : 1,
+          of,
+          amount: s.cost ?? cartPrice(c.size, c.from, c.to, r.checkIn),
+          status: s.status,
+          manual: s.source === "manual",
+        };
+      });
+    });
+}

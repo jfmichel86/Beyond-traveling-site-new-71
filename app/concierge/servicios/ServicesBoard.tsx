@@ -2,7 +2,8 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { STATUS_LABEL, STATUS_ORDER, type ServiceStatus } from "@/lib/conciergeServices";
+import { STATUS_LABEL, STATUS_ORDER, STATUS_STYLE, isOff, type ServiceStatus } from "@/lib/conciergeServices";
+import StatusSelect from "../StatusSelect";
 import { CATEGORIES, type ServiceCategory } from "@/lib/serviceCategories";
 
 export type BoardItem = {
@@ -27,12 +28,6 @@ export type BoardItem = {
 type Range = "today" | "7" | "30" | "all";
 type StatusFilter = "all" | "open" | ServiceStatus;
 
-const STATUS_STYLE: Record<ServiceStatus, string> = {
-  pending: "bg-bt-sand text-[#4A4E55]",
-  requested: "bg-[#DCE6F2] text-bt-navy",
-  confirmed: "bg-[#DDEEDF] text-[#1F6B3A]",
-  unavailable: "bg-[#F6E0CF] text-[#8A4B12]",
-};
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const plus = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return iso(d); };
@@ -154,7 +149,6 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
       setSaving((s) => ({ ...s, [idOf(x)]: "error" }));
     }
   };
-  const cycle = (x: BoardItem) => save(x, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(x.status) + 1) % STATUS_ORDER.length] });
 
   // Filters: only the kinds of service some rental actually has (fixed groups first, then each activity, then "Otros")
   const filters = useMemo(() => {
@@ -249,14 +243,12 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
                     <span className="text-[12px] text-bt-charcoal-light print:text-[9.5px]">{[x.villa, x.people, x.bookingId].filter(Boolean).join(" · ")}</span>
                   </span>
                   <span className="flex flex-col">
-                    <span className={`font-semibold ${x.status === "unavailable" ? "text-bt-charcoal-light line-through" : "text-bt-navy"}`}>{x.name}</span>
+                    <span className={`font-semibold ${isOff(x.status) ? "text-bt-charcoal-light line-through" : "text-bt-navy"}`}>{x.name}</span>
                     {x.detail && x.detail !== "—" && <span className="text-[12.5px] text-bt-charcoal-light print:text-[9.5px]">{x.detail}</span>}
                     {cat === "all" && <span className="text-[11px] uppercase tracking-[0.1em] text-bt-gold-text print:hidden">{x.categoryLabel}</span>}
                   </span>
                   <span className="print:hidden">
-                    <button type="button" onClick={() => cycle(x)} aria-label={`Estado: ${STATUS_LABEL[x.status]}. Toca para cambiar.`} className={`min-h-[32px] rounded-full px-3 text-[12px] font-semibold ${STATUS_STYLE[x.status]}`}>
-                      {STATUS_LABEL[x.status]}
-                    </button>
+                    <StatusSelect label={`Estado de ${x.name} · ${x.guest}`} value={x.status} onChange={(v) => save(x, { status: v })} />
                   </span>
                   <span className={printNotes ? "" : "print:hidden"}>
                     <input

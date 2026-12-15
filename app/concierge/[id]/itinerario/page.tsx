@@ -45,12 +45,14 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
         requested: { label: t("In progress", "En proceso"), cls: "bg-[#DCE6F2] text-bt-navy" },
         pending: { label: t("To confirm", "Por confirmar"), cls: "bg-bt-sand text-[#4A4E55]" },
         unavailable: { label: t("Not available", "No disponible"), cls: "bg-[#F6E0CF] text-[#8A4B12]" },
+        cancelled: { label: t("Cancelled", "Cancelado"), cls: "bg-[#E4E4E4] text-[#5A5E65]" },
       }
     : {
         confirmed: { label: "Confirmado", cls: "bg-[#DDEEDF] text-[#1F6B3A]" },
         requested: { label: "Solicitado", cls: "bg-[#DCE6F2] text-bt-navy" },
         pending: { label: "Pendiente", cls: "bg-bt-sand text-[#4A4E55]" },
         unavailable: { label: "No disponible", cls: "bg-[#F6E0CF] text-[#8A4B12]" },
+        cancelled: { label: "Cancelado", cls: "bg-[#E4E4E4] text-[#5A5E65]" },
       };
   const Pill = ({ s }: { s: ServiceStatus }) => {
     const st = STATUS[s] || STATUS.pending;
@@ -132,7 +134,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
       const w = f ? villaArrivalWindow(f.time) : null;
       if (w) detail += t(` · at the villa ~${w.eta}`, ` · a la villa ~${w.eta}`);
     }
-    push(iso, { key: s._key, time, timeLabel, title: pick(s, "name"), detail, status: s.status, note: s.notes, off: s.status === "unavailable" });
+    push(iso, { key: s._key, time, timeLabel, title: pick(s, "name"), detail, status: s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
   }
   const order = (row: Row) => (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : parseTime(row.time) ?? 2000);
   const dayList = [...days.entries()]

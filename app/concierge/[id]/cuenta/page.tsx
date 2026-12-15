@@ -2,7 +2,7 @@ import React from "react";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
 import { fmtDate } from "@/lib/arrival";
-import { serviceTotals } from "@/lib/conciergeServices";
+import { isOff, serviceTotals } from "@/lib/conciergeServices";
 import PanelTop from "../../PanelTop";
 import PrintButton from "./PrintButton";
 import { loadOne, nights, servicesOf } from "../../data";
@@ -21,7 +21,7 @@ export default async function StatementPage({ params }: { params: { id: string }
 
   const es = r.draftLang === "es" || (!r.draftLang && r.language === "es");
   const t = (en: string, esText: string) => (es ? esText : en);
-  const list = servicesOf(r).filter((s) => s.charge && (s.cost ?? 0) > 0 && s.status !== "unavailable" && !s.guestRemoved);
+  const list = servicesOf(r).filter((s) => s.charge && (s.cost ?? 0) > 0 && !isOff(s.status) && !s.guestRemoved);
   const totals = serviceTotals(list, r.addVat);
   const guest = r.answers?.main.name || r.guestName;
 

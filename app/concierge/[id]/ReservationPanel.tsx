@@ -4,23 +4,16 @@ import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  STATUS_LABEL,
-  STATUS_ORDER,
+  isOff,
   newManualService,
   serviceTotals,
   type ConciergeService,
-  type ServiceStatus,
 } from "@/lib/conciergeServices";
 import type { GuideState } from "../data";
 import type { StaySetup } from "@/lib/arrival";
 import SetupCard from "./SetupCard";
+import StatusSelect from "../StatusSelect";
 
-const STATUS_STYLE: Record<ServiceStatus, string> = {
-  pending: "bg-bt-sand text-[#4A4E55]",
-  requested: "bg-[#DCE6F2] text-bt-navy",
-  confirmed: "bg-[#DDEEDF] text-[#1F6B3A]",
-  unavailable: "bg-[#F6E0CF] text-[#8A4B12]",
-};
 const GUIDE_STYLE: Record<string, string> = {
   received: "bg-[#DDEEDF] text-[#1F6B3A]",
   incomplete: "bg-[#F6E0CF] text-[#8A4B12]",
@@ -114,7 +107,6 @@ export default function ReservationPanel(p: Props) {
 
   const patch = (key: string, change: Partial<ConciergeService>) =>
     setServices((list) => list.map((s) => (s._key === key ? { ...s, ...change } : s)));
-  const cycle = (s: ConciergeService) => patch(s._key, { status: STATUS_ORDER[(STATUS_ORDER.indexOf(s.status) + 1) % STATUS_ORDER.length] });
   const setCost = (key: string, text: string) => {
     setCosts((c) => ({ ...c, [key]: text }));
     const n = parseFloat(text.replace(/[^0-9.]/g, ""));
@@ -380,7 +372,7 @@ export default function ReservationPanel(p: Props) {
 
         {services.map((s) => {
           const manual = s.source === "manual";
-          const off = s.status === "unavailable" || s.guestRemoved;
+          const off = isOff(s.status) || s.guestRemoved;
           return (
             <div
               key={s._key}
@@ -420,14 +412,7 @@ export default function ReservationPanel(p: Props) {
 
               <div className="flex items-center gap-2 lg:block">
                 <span className="w-[86px] shrink-0 text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light lg:hidden">Estado</span>
-                <button
-                  type="button"
-                  onClick={() => cycle(s)}
-                  aria-label={`Estado de ${s.name || "servicio"}: ${STATUS_LABEL[s.status]}. Toca para cambiar.`}
-                  className={`min-h-[34px] rounded-full px-3.5 text-[12px] font-semibold ${STATUS_STYLE[s.status]}`}
-                >
-                  {STATUS_LABEL[s.status]}
-                </button>
+                <StatusSelect label={`Estado de ${s.name || "servicio"}`} value={s.status} onChange={(v) => patch(s._key, { status: v })} />
               </div>
 
               <div className="flex items-center gap-2 lg:block">
