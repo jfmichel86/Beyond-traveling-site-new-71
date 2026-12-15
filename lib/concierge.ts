@@ -205,6 +205,25 @@ export async function setArchived(id: string, archived: boolean, by: string) {
   await mutate([{ patch: { id, set: archived ? { archived: true, archivedAt: new Date().toISOString(), archivedBy: by } : { archived: false } } }]);
 }
 
+/** Starts the guest's arrival guide over (e.g. after a test): erases the guide answers, the draft, the grocery list,
+ *  the services and the reminder history. Keeps the link, what the rental includes (setup) and the general notes. */
+export async function resetGuide(id: string, by: string) {
+  await mutate([
+    {
+      patch: {
+        id,
+        unset: [
+          "answersJson", "summary", "submittedAt",
+          "draftJson", "draftStep", "draftUpdatedAt", "draftLang",
+          "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes",
+          "reminders",
+        ],
+      },
+    },
+    { patch: { id, set: { status: "sent", services: [], guideResetAt: new Date().toISOString(), guideResetBy: by } } },
+  ]);
+}
+
 /** The guest sent (or re-sent) their grocery list. The latest one replaces the previous one. */
 export async function saveGroceryList(id: string, list: GroceryList) {
   const now = new Date().toISOString();
