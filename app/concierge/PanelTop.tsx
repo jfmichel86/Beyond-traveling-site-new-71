@@ -19,7 +19,7 @@ export default function PanelTop({ email, back, active }: { email?: string; back
           <nav className="ml-2 flex items-center gap-4" aria-label="Secciones">
             {nav("/concierge", "Rentas", active === "rentas")}
             {nav("/concierge/servicios", "Servicios", active === "servicios")}
-            {nav("/concierge/carritos", "Carritos", active === "carritos")}
+            {nav("/concierge/carritos", "Chisco Carts", active === "carritos")}
           </nav>
         )}
       </div>
