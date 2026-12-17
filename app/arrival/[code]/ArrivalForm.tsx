@@ -51,6 +51,9 @@ import {
   includedCartsText,
   pendingItems,
   pendingDeadline,
+  guideCloseDate,
+  guideClosed,
+  highDemandOf,
   type ActivityRequest,
   type ArrivalAnswers,
   type Celebration,
@@ -598,7 +601,11 @@ export function MexicanReserveBand({ es, full = false }: { es: boolean; full?: b
   );
 }
 
-export default function ArrivalForm({ reservation, menus, partner = false, photo = null }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null }) {
+const CONCIERGE_WA = "523316029391";
+/** "sáb 19 dic" → "Sáb 19 Dic" */
+const capDate = (x: string) => x.replace(/(^|[^a-záéíóúñ])([a-záéíóúñ]{3,})(?=[^a-záéíóúñ]|$)/gi, (m, p: string, w: string) => (/^(de|y|a|las)$/i.test(w) ? m : p + w.charAt(0).toUpperCase() + w.slice(1)));
+
+export default function ArrivalForm({ reservation, menus, partner = false, photo = null, locked = [] }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null; locked?: { key: string; confirmed: boolean }[] }) {
   const es = isEsPath(usePathname() || "/");
   const t = (en: string, esText: string) => (es ? esText : en);
   const r = reservation;
@@ -620,6 +627,40 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     ? (es ? "lo antes posible" : "as soon as you can")
     : (es ? `a más tardar el ${fmtDate(laterDeadline, true)}` : `by ${fmtDate(laterDeadline, false)}`);
   const siteBase = `https://www.beyondtravelingmx.com${es ? "/es" : ""}`;
+  // Changes: the guide closes 5 days before arrival; what the concierge already requested or confirmed is locked
+  const closeBy = capDate(fmtDate(guideCloseDate(r), es));
+  const closed = guideClosed(r);
+  const lockOf = (key: string) => locked.find((x) => x.key === key || x.key.startsWith(`${key}-`)) || null;
+  const waLink = `https://wa.me/${CONCIERGE_WA}`;
+  const Locked = ({ k }: { k: string }) => {
+    const l = lockOf(k);
+    if (!l) return null;
+    return (
+      <p className="arr-locked">
+        🔒 {l.confirmed ? t("Confirmed", "Confirmado") : t("Being booked by your concierge", "Tu concierge ya lo está reservando")}.{" "}
+        {t("To change or cancel it, ", "Para cambiarlo o cancelarlo, ")}
+        <a href={waLink} target="_blank" rel="noopener">{t("message your concierge", "escríbele a tu concierge")}</a>.
+      </p>
+    );
+  };
+  const hdWeek = highDemandOf(r.checkIn) || highDemandOf(addDays(r.checkOut, -1));
+  const policy = (
+    <p className="arr-policy">
+      {t(
+        "To book services with our suppliers we ask for a 50% deposit: your concierge sends you the link once availability and prices are confirmed. ",
+        "Para reservar servicios con nuestros proveedores pedimos un depósito del 50%: tu concierge te manda el enlace en cuanto confirme disponibilidad y precios. "
+      )}
+      {hdWeek
+        ? t(
+            `Your stay is in a high-demand week (${hdWeek.en}): suppliers turn other guests away to hold your booking. Changes and cancellations are free until 5 days before each service; after that, the deposit is kept.`,
+            `Tu estancia es en semana de alta demanda (${hdWeek.es}): los proveedores rechazan a otros clientes para apartar tu reservación. Los cambios y cancelaciones son sin cargo hasta 5 días antes de cada servicio; después, se retiene el depósito.`
+          )
+        : t(
+            "Changes and cancellations: free until 48 hours before each service (5 days before in high-demand weeks: Thanksgiving, Christmas & New Year, Holy Week & Easter). After that, the deposit is kept.",
+            "Cambios y cancelaciones: sin cargo hasta 48 horas antes de cada servicio (5 días antes en semanas de alta demanda: Thanksgiving, Navidad y Año Nuevo, Semana Santa y Pascua). Después, se retiene el depósito."
+          )}
+    </p>
+  );
 
   const [a, setA] = useState<ArrivalAnswers>(() => (r.answers ? { ...blankAnswers(r), ...r.answers } : blankAnswers(r)));
   const [stepError, setStepError] = useState("");
@@ -870,7 +911,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     return [when, time, x0.people ? t(`${x0.people} ${x0.people === "1" ? "person" : "people"}`, `${x0.people} ${x0.people === "1" ? "persona" : "personas"}`) : ""].filter(Boolean).join(" · ");
   };
   const openAct = (x0: ActivityRequest) =>
-    setActDraft({ req: { ...x0, slots: x0.slots.map((sl) => ({ ...sl })) }, time: x0.slots[0]?.time || "", isNew: false });
+    !locked.some((l) => l.key === `act-${x0.id}`) && setActDraft({ req: { ...x0, slots: x0.slots.map((sl) => ({ ...sl })) }, time: x0.slots[0]?.time || "", isNew: false });
 
   // ── Review: the answers as designed cards (same content the concierge receives) ──
   const reviewView = (confirm: React.ReactNode) => {
@@ -1493,7 +1534,15 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const list = dep ? a.departures : a.arrivals;
     return (
       <div className="space-y-5">
-        {list.map((f, i) => (
+        {list.map((f, i) => lockOf(`${dep ? "dep" : "arr"}-${f.id}`) ? (
+          <div key={f.id} className="arr-card">
+            <p className="arr-card-title">{dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`)}</p>
+            <p className="arr-p" style={{ margin: 0 }}>
+              {[capDate(fmtDate(f.date, es)), f.private ? t("Private flight", "Vuelo privado") : `${f.airline} ${f.flight}`.trim(), f.time, f.party, `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, vehicleName(f.vehicle)].filter(Boolean).join(" · ")}
+            </p>
+            <Locked k={`${dep ? "dep" : "arr"}-${f.id}`} />
+          </div>
+        ) : (
           <div key={f.id} className="arr-card">
             <div className="flex items-center justify-between">
               <p className="arr-card-title">{dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`)}</p>
@@ -1638,7 +1687,11 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ answers: a, lang: es ? "es" : "en" }),
       });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; demo?: boolean };
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; demo?: boolean; error?: string };
+      if (json.error === "closed") {
+        setError(t(`Your guide closed on ${closeBy}. Please send your changes to your concierge by WhatsApp or email.`, `Tu guía cerró el ${closeBy}. Mándale tus cambios a tu concierge por WhatsApp o correo.`));
+        return;
+      }
       if (!res.ok || !json.ok) throw new Error();
       try {
         window.localStorage.removeItem(KEY);
@@ -1682,6 +1735,30 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       </div>
     </div>
   );
+
+  // ── Closed (5 days before arrival): changes go through the concierge ──
+  if (closed) {
+    return (
+      <div className="mr-villa gro-details arr-wrap">
+        {partner && <MexicanReserveBand es={es} full />}
+        <p className="arr-eyebrow">{r.villa}</p>
+        <h1 className="arr-h1">{t("Your arrival guide is closed", "Tu guía de llegada ya está cerrada")}</h1>
+        <p className="arr-p">
+          {r.submittedAt
+            ? t(
+                `Your concierge has everything ready for your arrival. The guide closed on ${closeBy}, 5 days before your arrival. For any change, just message your concierge.`,
+                `Tu concierge ya tiene todo listo para tu llegada. La guía cerró el ${closeBy}, 5 días antes de tu llegada. Para cualquier cambio, escríbele a tu concierge.`
+              )
+            : t(
+                `The guide closed on ${closeBy}, 5 days before your arrival. Please message your concierge with your flights and anything you'd like for your stay.`,
+                `La guía cerró el ${closeBy}, 5 días antes de tu llegada. Escríbele a tu concierge con tus vuelos y lo que quieras para tu estancia.`
+              )}
+        </p>
+        <a className="arr-primary arr-btn-link" href={waLink} target="_blank" rel="noopener">{t("Message my concierge on WhatsApp", "Escribirle a mi concierge por WhatsApp")}</a>
+        <p className="arr-hint">concierge@beyondtravelingmx.com</p>
+      </div>
+    );
+  }
 
   // ── Thank you ────────────────────────────────────────────────────────────
   if (sent) {
@@ -1746,12 +1823,16 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           </button>
         </div>
         <div className="arr-bar"><div style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
-        {r.submittedAt && r.id !== "demo" && (
+        {r.submittedAt && r.id !== "demo" ? (
           <p className="arr-note">
             {t(
-              "You already sent your guide. If you change anything, tap “Send my changes” at the end so your concierge receives them.",
-              "Ya enviaste tu guía. Si cambias algo, al final toca “Enviar mis cambios” para que tu concierge los reciba."
+              `You already sent your guide. If you change anything, tap “Send my changes” at the end so your concierge receives them. You can make changes until ${closeBy}; after that, just message your concierge.`,
+              `Ya enviaste tu guía. Si cambias algo, al final toca “Enviar mis cambios” para que tu concierge los reciba. Puedes hacer cambios hasta el ${closeBy}; después, escríbele a tu concierge.`
             )}
+          </p>
+        ) : step === 0 && (
+          <p className="arr-note">
+            {t(`You can send and change your guide until ${closeBy}. After that, any change goes through your concierge.`, `Puedes enviar y cambiar tu guía hasta el ${closeBy}. Después, cualquier cambio se hace con tu concierge.`)}
           </p>
         )}
         {resetBox}
@@ -1885,6 +1966,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       {step === 2 && (
         <section>
           <h1 className="arr-h1">{t("Airport transfers (to and from)", "Traslados desde y hacia el aeropuerto")}</h1>
+          {policy}
           <p className="arr-question">{t("Would you like private transportation to and from the airport?", "¿Quieres transporte privado desde y hacia el aeropuerto?")}</p>
           <YesNo value={a.transport} onChange={(v) => up((x) => ({ ...x, transport: v, arrivals: v === "yes" && !x.arrivals.length ? [newFlight(false)] : x.arrivals, departures: v === "yes" && !x.departures.length ? [newFlight(true)] : x.departures }))} yes={t("Yes, please", "Sí, por favor")} no={t("No, thanks", "No, gracias")} />
           {a.transport === "yes" && (
@@ -2265,6 +2347,15 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   )}
                   {(["lunch", "dinner"] as const).filter((meal) => mealOffered(setup, a, meal)).map((meal) => (
                     <div key={meal} className="arr-meal">
+                      {lockOf(`${meal}-${m.date}`) ? (
+                        <>
+                          <p className="arr-card-title" style={{ marginBottom: 2 }}>
+                            {meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")} · {m[meal].time}
+                          </p>
+                          {m[meal].dishes.length > 0 && <p className="arr-hint" style={{ margin: 0 }}>{m[meal].dishes.map((p) => { const o = extraSections(meal).flatMap((x) => x.options).find((x) => x.value === p.dish); return o ? t(o.label, o.labelEs || o.label) : p.dish; }).join(", ")}</p>}
+                          <Locked k={`${meal}-${m.date}`} />
+                        </>
+                      ) : (<>
                       <label className="arr-toggle">
                         <input type="checkbox" checked={m[meal].on} onChange={(e) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], on: e.target.checked } }))} />
                         <span>
@@ -2279,6 +2370,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                           {cook && !a.menuLater && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
                         </div>
                       )}
+                      </>)}
                     </div>
                   ))}
                   {chef && (m.lunch.on || m.dinner.on) && (
@@ -2309,6 +2401,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       {step === 4 && (
         <section>
           <h1 className="arr-h1">{t("Golf carts", "Carritos de golf")}</h1>
+          {policy}
           {!pm ? (
             <p className="arr-p">
               {t(
@@ -2366,7 +2459,13 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             );
           })()}
           <div className="space-y-4">
-            {a.carts.map((g) => (
+            {a.carts.map((g) => lockOf(`cart-${g.id}`) ? (
+              <div key={g.id} className="arr-card">
+                <p className="arr-card-title">{includedSeats ? t("Extra golf cart", "Carrito adicional") : t("Golf cart", "Carrito de golf")}</p>
+                <p className="arr-p" style={{ margin: 0 }}>{g.qty} × {g.size} {t("passengers", "pasajeros")} · {capDate(fmtDate(g.from, es))} → {capDate(fmtDate(g.to, es))}</p>
+                <Locked k={`cart-${g.id}`} />
+              </div>
+            ) : (
               <div key={g.id} className="arr-card">
                 <div className="flex items-center justify-between">
                   <p className="arr-card-title">{includedSeats ? t("Extra golf cart", "Carrito adicional") : t("Golf cart", "Carrito de golf")}</p>
@@ -2439,10 +2538,14 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       {[c.date ? fmtDate(c.date, es) : t("Date to confirm", "Fecha por confirmar"), c.prepare.map((p) => { const k = CELEBRATION_EXTRAS.find((e) => e.key === p); return k ? (es ? k.es : k.en) : p; }).join(", ")].filter(Boolean).join(" · ")}
                     </p>
                   </div>
+                  {lockOf(`cel-${c.id}`) ? (
+                    <Locked k={`cel-${c.id}`} />
+                  ) : (
                   <div className="arr-req-actions">
                     <button type="button" className="arr-link" onClick={() => setCelDraft({ c: { ...c, prepare: [...c.prepare] }, isNew: false })}>{t("Edit", "Editar")}</button>
                     <button type="button" className="arr-link" onClick={() => up((x) => ({ ...x, celebrations: x.celebrations.filter((y) => y.id !== c.id) }))}>{t("Remove", "Quitar")}</button>
                   </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -2452,6 +2555,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           </button>
 
           <h2 className="arr-h2">{t("Activities & reservations", "Actividades y reservaciones")}</h2>
+          {policy}
           <p className="arr-p">{t("Tap anything you'd like to do, choose your preferred days, and your concierge will confirm availability, times and prices.", "Toca lo que te gustaría hacer, elige tus días preferidos y tu concierge confirmará disponibilidad, horarios y precios.")}</p>
 
           {a.activities.length > 0 && (
@@ -2463,10 +2567,14 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                     <p className="arr-req-title">{actTitle(x0)}</p>
                     <p className="arr-req-sub">{actSummary(x0)}</p>
                   </div>
+                  {lockOf(`act-${x0.id}`) ? (
+                    <Locked k={`act-${x0.id}`} />
+                  ) : (
                   <div className="arr-req-actions">
                     <button type="button" className="arr-link" onClick={() => openAct(x0)}>{t("Edit", "Editar")}</button>
                     <button type="button" className="arr-link" onClick={() => up((x) => ({ ...x, activities: x.activities.filter((y) => y.id !== x0.id) }))}>{t("Remove", "Quitar")}</button>
                   </div>
+                  )}
                 </div>
               ))}
             </div>

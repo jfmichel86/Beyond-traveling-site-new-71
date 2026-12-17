@@ -5,6 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   isOff,
+  needsDeposit,
+  depositOf,
+  DEPOSIT_LABEL,
   newManualService,
   serviceTotals,
   type ConciergeService,
@@ -25,6 +28,8 @@ const costText = (c: number | null) => (c == null ? "" : c.toLocaleString("en-US
 
 type Props = {
   demo: boolean;
+  /** Deposits (50%) to book services with suppliers: payment link(s), and when the guest accepted the policy. */
+  deposit: { links: string; accepted: string; canEmail: boolean; guestLink: string };
   id: string;
   bookingId: string;
   guest: string;
@@ -123,6 +128,45 @@ export default function ReservationPanel(p: Props) {
     },
   ];
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // ── Deposits ──
+  const [depLinks, setDepLinks] = useState(p.deposit.links);
+  const [depState, setDepState] = useState<"" | "working" | "sent" | "paid" | "error" | "nothing" | "no-email">("");
+  const depList = services.filter((x) => needsDeposit(x));
+  const depMark = (x: ConciergeService) =>
+    x.depositStatus ? (
+      <span className={`w-fit rounded-sm px-1.5 py-[1px] text-[11.5px] font-semibold ${x.depositStatus === "paid" ? "bg-[#DDEEDF] text-[#1F6B3A]" : "bg-[#DCE6F2] text-bt-navy"}`}>
+        {DEPOSIT_LABEL[x.depositStatus]} · ${depositOf(x).toLocaleString("en-US")}
+      </span>
+    ) : null;
+  const saveNow = () =>
+    fetch(`/api/concierge/reservations/${encodeURIComponent(p.id)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ services, generalNotes: notes, addVat }),
+    });
+  const depositAction = async (action: "request" | "paid") => {
+    const q =
+      action === "request"
+        ? "¿Enviar al huésped el correo para confirmar los servicios, aceptar la política de cancelación y pagar el depósito?"
+        : "¿Marcar como recibido el depósito de todos los servicios pedidos?";
+    if (!window.confirm(q)) return;
+    setDepState("working");
+    try {
+      await saveNow(); // prices and notes first
+      const res = await fetch(`/api/concierge/reservations/${encodeURIComponent(p.id)}/deposit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, links: depLinks }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; services?: ConciergeService[] };
+      if (json.services) setServices(json.services);
+      if (!res.ok) setDepState(json.error === "nothing" ? "nothing" : json.error === "no-email" ? "no-email" : "error");
+      else setDepState(action === "request" ? "sent" : "paid");
+    } catch {
+      setDepState("error");
+    }
+  };
+
   /** "The guest changed this" mark, until the concierge changes the status. */
   const changeMark = (x: ConciergeService) => {
     if (!x.guestChangedAt) return null;
@@ -387,6 +431,71 @@ export default function ReservationPanel(p: Props) {
         </div>
       </div>
 
+      {/* Deposits to book with suppliers */}
+      {depList.length > 0 && (() => {
+        const noPrice = depList.filter((x) => !(x.cost || 0));
+        const toAsk = depList.filter((x) => (x.cost || 0) > 0 && !x.depositStatus);
+        const asked = depList.filter((x) => x.depositStatus === "requested" || x.depositStatus === "accepted");
+        const paidL = depList.filter((x) => x.depositStatus === "paid");
+        const sum = (l: ConciergeService[]) => l.reduce((n, x) => n + depositOf(x), 0);
+        const m = (n: number) => `$${n.toLocaleString("en-US")}`;
+        return (
+          <div className="border border-bt-sand bg-white px-5 py-4 sm:px-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-3">
+              <h2 className="m-0 font-serif text-[24px] font-medium text-bt-navy">Depósitos para reservar (50%)</h2>
+              <span className="text-[13px] text-bt-charcoal-light">Servicios con proveedor que se cobran al huésped</span>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-3 text-[13px] sm:grid-cols-4">
+              <div><span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light">Falta precio</span><b className="text-[16px] text-bt-navy">{noPrice.length}</b></div>
+              <div><span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light">Por pedir</span><b className="text-[16px] text-bt-navy">{toAsk.length} · {m(sum(toAsk))}</b></div>
+              <div><span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light">Pedido</span><b className="text-[16px] text-bt-navy">{asked.length} · {m(sum(asked))}</b></div>
+              <div><span className="block text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light">Recibido</span><b className="text-[16px] text-[#1F6B3A]">{paidL.length} · {m(sum(paidL))}</b></div>
+            </div>
+            {noPrice.length > 0 && (
+              <p className="m-0 mt-2 text-[13px] text-[#8A4B12]">
+                Pon el costo de {noPrice.length === 1 ? "este servicio" : "estos servicios"} para poder pedir el depósito: {noPrice.map((x) => x.name).slice(0, 4).join(", ")}{noPrice.length > 4 ? "…" : ""}
+              </p>
+            )}
+            {p.deposit.accepted && <p className="m-0 mt-2 text-[13px] text-[#1F6B3A]">✓ El huésped aceptó la política de cancelación · {p.deposit.accepted}</p>}
+            <label className="mt-3 block text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light" htmlFor="dep-links">
+              Enlace(s) de pago con tarjeta · monto del depósito + 4% · uno por línea (opcional: siempre se muestra la transferencia)
+            </label>
+            <textarea
+              id="dep-links"
+              rows={2}
+              value={depLinks}
+              onChange={(e) => setDepLinks(e.target.value)}
+              placeholder="https://…"
+              className="mt-1 w-full border border-bt-sand-dark px-3 py-2 text-[13px]"
+            />
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => depositAction("request")}
+                disabled={p.demo || depState === "working" || !p.deposit.canEmail || (toAsk.length === 0 && asked.length === 0)}
+                className="min-h-[42px] bg-bt-navy px-4 text-[13px] font-semibold text-white disabled:opacity-50"
+              >
+                {asked.length && !toAsk.length ? "Volver a enviar el correo del depósito" : "Pedir depósito al huésped"}
+              </button>
+              <button
+                type="button"
+                onClick={() => depositAction("paid")}
+                disabled={p.demo || depState === "working" || asked.length === 0}
+                className="min-h-[42px] border border-bt-navy px-4 text-[13px] font-semibold text-bt-navy disabled:opacity-50"
+              >
+                Depósito recibido
+              </button>
+              <a href={p.deposit.guestLink} target="_blank" rel="noopener" className="text-[13px] text-bt-navy underline underline-offset-4">Ver la página del huésped</a>
+              <span className="text-[13px] text-bt-charcoal-light" aria-live="polite">
+                {p.demo
+                  ? "Vista de prueba: no se envía"
+                  : { "": "", working: "Un momento…", sent: "Correo enviado al huésped ✓", paid: "Marcado como recibido ✓", error: "No se pudo. Revisa tu conexión.", nothing: "No hay servicios con precio por pedir.", "no-email": "El huésped no tiene correo." }[depState]}
+              </span>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Services */}
       <div className="border border-bt-sand bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-bt-sand px-5 py-4 sm:px-6">
@@ -476,6 +585,7 @@ export default function ReservationPanel(p: Props) {
                             {g.label && <b className="font-semibold text-bt-navy">{g.label(x)} · </b>}
                             {detailOf(x)}
                             {x.guestChangedAt && <span className="mt-0.5 block">{changeMark(x)}</span>}
+                            {x.depositStatus && <span className="mt-0.5 block">{depMark(x)}</span>}
                           </span>
                           <StatusSelect label={`Estado: ${x.name} ${w.day}`} value={x.status} onChange={(v) => patch(x._key, { status: v })} />
                           {g.cost && (
@@ -535,6 +645,7 @@ export default function ReservationPanel(p: Props) {
                 <span className="text-[13px] text-bt-charcoal-light">{s.detail}</span>
                 {s.guestRemoved && <span className="text-[12px] font-semibold text-[#8A4B12]">El huésped ya no lo pide en su guía</span>}
                 {!s.guestRemoved && changeMark(s)}
+                {depMark(s)}
                 {s.key === "grocery" && !s.guestRemoved && groceryStatus}
               </div>
 

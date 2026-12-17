@@ -71,6 +71,12 @@ export default async function ReservationPage({ params }: { params: { id: string
         reminders={guideReminders.map((x) => ({ at: fmtDate(x.at.slice(0, 10), true), by: x.by }))}
         canRemind={(!r.submittedAt || pendingItems(r, r.answers).length > 0) && !!(r.answers?.main?.email || r.email) && !r.archived && !needsSetup(r)}
         summary={r.summary}
+        deposit={{
+          links: r.depositLinks || "",
+          accepted: r.depositTermsAt ? `${fmtDate(r.depositTermsAt.slice(0, 10), true)}${r.depositTermsName ? ` · firmó ${r.depositTermsName}` : ""}` : "",
+          canEmail: !!(r.answers?.main?.email || r.email),
+          guestLink: `https://www.beyondtravelingmx.com${r.draftLang === "es" || (!r.draftLang && r.language === "es") ? "/es" : ""}/arrival/${r.code}/deposito`,
+        }}
         grocery={{
           received: r.grocery
             ? `Lista recibida · ${fmtDate(r.grocery.sentAt.slice(0, 10), true)}${r.grocery.times > 1 ? ` (actualizada ${r.grocery.times} veces)` : ""}`

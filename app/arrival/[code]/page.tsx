@@ -1,7 +1,7 @@
 import React from "react";
 import { notFound } from "next/navigation";
 import ArrivalForm, { MexicanReserveBand, type MenuOptions, type Option } from "./ArrivalForm";
-import { DEMO_RESERVATION, isPartnerBooking, needsSetup, type Reservation, type StaySetup } from "@/lib/arrival";
+import { DEMO_RESERVATION, isPartnerBooking, needsSetup, LOCKED_STATUSES, type Reservation, type StaySetup } from "@/lib/arrival";
 import { conciergeReady, getReservation } from "@/lib/concierge";
 import { propertyPhoto } from "@/lib/propertyPhoto";
 import { MENU_ES, villaDiningCategories } from "@/lib/villaDiningMenu";
@@ -137,6 +137,18 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
 
   // Mexican Reserve bookings: closed until the concierge chooses what the rental includes,
   // so the guest never sees meals or golf carts that their villa doesn't offer.
+  // Services the concierge already requested or confirmed can't be changed from the guide.
+  // Only their keys go to the guest's browser (never the concierge's notes or costs).
+  const svc = (reservation as Reservation & { services?: { key: string; status: string; source?: string; guestRemoved?: boolean }[] }).services || [];
+  const locked = svc
+    .filter((x) => x.source !== "manual" && !x.guestRemoved && LOCKED_STATUSES.includes(x.status))
+    .map((x) => ({ key: x.key, confirmed: x.status === "confirmed" }));
+  // Demo preview of locked services: /arrival/demo?sample=large&locked=1
+  if (params.code === "demo" && searchParams?.locked === "1")
+    locked.push({ key: "arr-a1", confirmed: true }, { key: "dep-d2", confirmed: false }, { key: "cart-g1", confirmed: true }, { key: "cel-c1", confirmed: true }, { key: "act-t0", confirmed: false }, { key: "act-r1", confirmed: true });
+  const { services: _omit, ...guestView } = reservation as Reservation & { services?: unknown };
+  void _omit;
+
   if (needsSetup(reservation))
     return (
       <div translate="no" className="min-h-screen bg-bt-cream/40">
@@ -156,7 +168,13 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
 
   return (
     <div translate="no" className="min-h-screen bg-bt-cream/40">
-      <ArrivalForm reservation={reservation} menus={menuOptions()} partner={isPartnerBooking(reservation.id) || !!preview} photo={await propertyPhoto(reservation.villa)} />
+      <ArrivalForm
+        reservation={guestView}
+        menus={menuOptions()}
+        partner={isPartnerBooking(reservation.id) || !!preview}
+        photo={await propertyPhoto(reservation.villa)}
+        locked={locked}
+      />
     </div>
   );
 }

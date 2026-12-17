@@ -39,6 +39,15 @@ function clean(list: unknown): ConciergeService[] | null {
       notes: str(x.notes, 1000),
       charge: x.charge !== false,
       ...(x.guestRemoved ? { guestRemoved: true } : {}),
+      ...(["requested", "accepted", "paid"].includes(x.depositStatus as string)
+        ? {
+            depositStatus: x.depositStatus as "requested" | "accepted" | "paid",
+            ...(typeof x.depositAmount === "number" && x.depositAmount >= 0 && x.depositAmount < 1e9 ? { depositAmount: Math.round(x.depositAmount * 100) / 100 } : {}),
+            ...(str(x.depositRequestedAt, 40) ? { depositRequestedAt: str(x.depositRequestedAt, 40) } : {}),
+            ...(str(x.depositAcceptedAt, 40) ? { depositAcceptedAt: str(x.depositAcceptedAt, 40) } : {}),
+            ...(str(x.depositPaidAt, 40) ? { depositPaidAt: str(x.depositPaidAt, 40) } : {}),
+          }
+        : {}),
       ...(/^\d{4}-\d{2}-\d{2}$/.test(str(x.guestChangedAt, 10)) ? { guestChangedAt: str(x.guestChangedAt, 10), guestChangeKind: x.guestChangeKind === "added" ? ("added" as const) : ("changed" as const) } : {}),
       ...(cartOf(x.cart) ? { cart: cartOf(x.cart)! } : {}),
       ...(typeof x.nameEn === "string" ? { nameEn: str(x.nameEn, 200), detailEn: str(x.detailEn, 600), whenEn: str(x.whenEn, 200) } : {}),
@@ -61,8 +70,18 @@ export async function PUT(req: Request, { params }: { params: { id: string } }) 
   const services = clean(body.services);
   if (!services) return NextResponse.json({ ok: false, error: "bad-data" }, { status: 400 });
   try {
-    if (!(await getReservationById(params.id))) return NextResponse.json({ ok: false }, { status: 404 });
-    await saveConciergeData(params.id, { services, generalNotes: str(body.generalNotes, 5000), addVat: body.addVat !== false });
+    const current = await getReservationById(params.id);
+    if (!current) return NextResponse.json({ ok: false }, { status: 404 });
+    // Deposits move on the server too (the guest accepts on their page; "requested"/"paid" come from
+    // the deposit buttons): a panel left open with older data never takes them back.
+    const RANK = { requested: 1, accepted: 2, paid: 3 } as const;
+    const merged = services.map((x) => {
+      const cur = current.services.find((c) => c._key === x._key);
+      if (!cur?.depositStatus || (x.depositStatus && RANK[x.depositStatus] >= RANK[cur.depositStatus])) return x;
+      const { depositStatus, depositAmount, depositRequestedAt, depositAcceptedAt, depositPaidAt } = cur;
+      return { ...x, depositStatus, depositAmount, depositRequestedAt, depositAcceptedAt, depositPaidAt };
+    });
+    await saveConciergeData(params.id, { services: merged, generalNotes: str(body.generalNotes, 5000), addVat: body.addVat !== false });
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error(err);

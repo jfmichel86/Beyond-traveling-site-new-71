@@ -432,3 +432,19 @@
 .mr-villa .arr-later .arr-toggle { margin-top: 4px; }
 .mr-villa .arr-later-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin-top: 14px; }
 .mr-villa .arr-later-list { margin: 4px 0 8px; padding-left: 18px; list-style: disc; font-size: 14.5px; line-height: 1.6; color: var(--deep-ocean); }
+
+/* Locked services (requested or confirmed by the concierge) and the change policy */
+.mr-villa .arr-locked { margin: 8px 0 0; padding: 7px 10px; background: #F3EEE2; border-left: 2px solid var(--gold); font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; line-height: 1.5; color: var(--deep-ocean); }
+.mr-villa .arr-locked a { text-decoration: underline; text-underline-offset: 2px; }
+.mr-villa .arr-policy { margin: 4px 0 14px; font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; line-height: 1.55; color: #6B4A12; }
+
+/* Deposit page */
+.mr-villa .arr-dep-row { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--sand, #ECE3D2); }
+.mr-villa .arr-dep-row:last-of-type { border-bottom: 0; }
+.mr-villa .arr-dep-amt { display: flex; flex-direction: column; align-items: flex-end; text-align: right; white-space: nowrap; }
+.mr-villa .arr-dep-dep { font-family: var(--font-inter, Inter), sans-serif; font-weight: 600; font-size: 15px; color: var(--deep-ocean); }
+.mr-villa .arr-dep-paid { font-family: var(--font-inter, Inter), sans-serif; font-size: 12px; font-weight: 600; color: #1F6B3A; }
+.mr-villa .arr-dep-total { display: flex; justify-content: space-between; padding-top: 10px; margin-top: 4px; border-top: 1px solid var(--deep-ocean); font-family: var(--font-inter, Inter), sans-serif; font-size: 15px; color: var(--deep-ocean); }
+.mr-villa .arr-dep-wire { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 6px 0 10px; font-family: var(--font-inter, Inter), sans-serif; font-size: 13px; }
+.mr-villa .arr-dep-wire dt { color: #6B6F76; }
+.mr-villa .arr-dep-wire dd { margin: 0; color: var(--deep-ocean); }
