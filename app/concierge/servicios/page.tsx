@@ -19,12 +19,19 @@ export default async function ServicesPage() {
   const ACT_ES = new Map(discoverCategories.flatMap((c) => c.activities.map((v) => [v.title.en, v.title.es] as const)));
   const labelOf = (cat: string) => (cat.startsWith("act:") ? ACT_ES.get(cat.slice(4)) || cat.slice(4) : CATEGORIES.find((c) => c.key === cat)?.label || "Otros");
 
+  // Only what the guest asked for on top of the rent, to book with suppliers: not the meals the
+  // villa's cook prepares as part of the rent (breakfasts, included lunch/dinner, the chef's menu)
+  // nor the late check-out request (no supplier, no charge). Dinner reservations stay: they're booked
+  // with the restaurant even though the guest pays there.
+  const includedInRent = (s: { key: string; charge: boolean }) =>
+    s.key.startsWith("breakfast-") || s.key === "chef-menu" || s.key === "late-checkout" || (/^(lunch|dinner)-/.test(s.key) && !s.charge);
+
   const items: BoardItem[] = all.flatMap((r) => {
     const guest = r.answers?.main.name || r.guestName;
     const people = r.answers ? r.answers.people.filter((p) => p.name.trim()).length : 0;
     const actOf = new Map((r.answers?.activities || []).map((x) => [`act-${x.id}`, x.activity]));
     return servicesOf(r)
-      .filter((s) => !s.guestRemoved && (s.name || "").trim())
+      .filter((s) => !s.guestRemoved && (s.name || "").trim() && !includedInRent(s))
       .map((s) => ({
         id: r.id,
         bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
