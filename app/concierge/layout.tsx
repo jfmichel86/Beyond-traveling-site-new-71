@@ -7,7 +7,7 @@ export const metadata = {
 
 export default function ConciergeLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div translate="no" className="min-h-screen bg-bt-cream font-sans text-bt-charcoal">
+    <div translate="no" className="min-h-screen bg-bt-cream font-sans text-bt-charcoal print:min-h-0 print:bg-white">
       {children}
     </div>
   );

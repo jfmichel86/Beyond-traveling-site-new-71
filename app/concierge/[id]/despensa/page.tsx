@@ -9,6 +9,14 @@ import { loadOne } from "../../data";
 
 export const dynamic = "force-dynamic";
 
+/** Saved PDF: "Lista de despensa - Guest name". */
+export async function generateMetadata({ params }: { params: { id: string } }) {
+  if (!getSession()) return { title: { absolute: "Lista de despensa" } };
+  const r = await loadOne(decodeURIComponent(params.id)).catch(() => null);
+  const name = (r?.answers?.main?.name || r?.guestName || "").trim();
+  return { title: { absolute: name ? `Lista de despensa - ${name}` : "Lista de despensa" } };
+}
+
 const qtyText = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
 
 /** The guest's grocery list, in Spanish, ready to print or save as PDF for whoever does the shopping. */
@@ -29,73 +37,101 @@ export default async function GroceryListPage({ params }: { params: { id: string
     else groups.push({ cat, items: [i] });
   }
 
+  // Split the categories into 3 columns of about the same length (each category: title + its items)
+  const cols: (typeof groups)[] = [[], [], []];
+  {
+    const size = (x: (typeof groups)[number]) => x.items.length + 1.5;
+    const total = groups.reduce((n, x) => n + size(x), 0);
+    let c = 0, used = 0;
+    for (const grp of groups) {
+      if (c < 2 && used > 0 && used + size(grp) / 2 > (total / 3) * (c + 1)) c++;
+      cols[c].push(grp);
+      used += size(grp);
+    }
+  }
+  const cap = (x: string) => x.replace(/(^|[^a-záéíóúñ])(lun|mar|mié|jue|vie|sáb|dom|ene|feb|abr|may|jun|jul|ago|sept?|oct|nov|dic)(?=[^a-záéíóúñ]|$)/gi, (_m, p: string, w: string) => p + w.charAt(0).toUpperCase() + w.slice(1));
+
   return (
     <>
       <PanelTop email={session.email} back={{ href: `/concierge/${encodeURIComponent(id)}`, label: "Volver a la renta" }} />
-      <div className="mx-auto max-w-[820px] px-5 pb-16 pt-8 print:max-w-none print:p-0">
+      <div className="mx-auto max-w-[860px] px-5 pb-16 pt-8 print:max-w-none print:p-0">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3 print:hidden">
           <p className="m-0 text-[14px] text-bt-charcoal-light">Usa “Imprimir” y elige “Guardar como PDF” para compartirla.</p>
           {g && <PrintButton label="Imprimir / PDF" />}
         </div>
 
-        <div className="border border-bt-sand bg-white print:border-0">
-          <div className="bg-bt-navy px-8 py-7 text-white">
-            <p className="m-0 text-[11px] font-semibold tracking-[0.28em] text-bt-gold-light">BEYOND TRAVELING · CONCIERGE</p>
-            <p className="m-0 mt-2 font-serif text-[32px]">Lista de despensa</p>
-          </div>
-          <div className="flex flex-wrap justify-between gap-4 border-b border-bt-sand px-8 py-6">
-            <div>
-              <p className="m-0 font-serif text-[24px] text-bt-navy">{guest}</p>
-              <p className="m-0 text-[14px]">{r.villa}</p>
+        <div className="border border-bt-sand bg-white text-[12px] leading-snug [-webkit-print-color-adjust:exact] [print-color-adjust:exact] print:border-0">
+          {/* Header: one compact band */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-bt-navy px-5 py-3 text-white">
+            <div className="flex items-center gap-4">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/email/bt-sig-logo.png" alt="Beyond Traveling" className="h-[34px] w-auto" />
+              <div className="border-l border-white/25 pl-4">
+                <p className="m-0 font-serif text-[19px] leading-tight">Lista de despensa</p>
+                <p className="m-0 text-[9.5px] font-semibold tracking-[0.2em] text-bt-gold-light">CONCIERGE</p>
+              </div>
             </div>
-            <div className="text-right text-[14px]">
-              <p className="m-0">Llegada: {fmtDate(r.checkIn, true, true)}</p>
+            <p className="m-0 text-right text-[11px] leading-snug text-bt-mist">
+              Llegada: {cap(fmtDate(r.checkIn, true, true))}
               {g && (
-                <p className="m-0 text-bt-charcoal-light">
-                  Recibida {fmtDate(g.sentAt.slice(0, 10), true)}
+                <>
+                  <br />
+                  Recibida {cap(fmtDate(g.sentAt.slice(0, 10), true))}
                   {g.times > 1 ? ` · versión ${g.times}` : ""}
-                </p>
+                </>
               )}
-            </div>
+            </p>
+          </div>
+
+          {/* Guest, villa, party and allergies in two short lines */}
+          <div className="border-b border-bt-sand px-5 py-2">
+            <p className="m-0">
+              <span className="font-serif text-[16px] text-bt-navy">{guest}</span>
+              <span className="text-bt-charcoal-light"> · {r.villa}</span>
+              {g?.list.party && <span className="text-bt-charcoal-light"> · {g.list.party}</span>}
+              {g && <span className="text-bt-charcoal-light"> · {g.list.items.length} artículos</span>}
+            </p>
+            {g?.list.allergies && <p className="m-0 text-[11px] font-semibold text-[#8A4B12]">⚠ Alergias / dieta: {g.list.allergies}</p>}
           </div>
 
           {!g ? (
-            <p className="px-8 py-10 text-[15px] text-bt-charcoal-light">El huésped todavía no envía su lista de despensa.</p>
+            <p className="px-5 py-8 text-[14px] text-bt-charcoal-light">El huésped todavía no envía su lista de despensa.</p>
           ) : (
-            <div className="px-8 py-5">
-              {(g.list.party || g.list.allergies) && (
-                <div className="mb-5 flex flex-col gap-1 bg-bt-cream px-4 py-3 text-[14px]">
-                  {g.list.party && <span><b>Huéspedes:</b> {g.list.party}</span>}
-                  {g.list.allergies && <span className="text-[#8A4B12]"><b>Alergias / dieta:</b> {g.list.allergies}</span>}
+            <div className="px-5 py-3">
+              {/* Categories in 3 columns, in order, top to bottom; a category never splits.
+                  (A grid, not CSS columns: browsers print CSS columns as a single column.) */}
+              <div className="grid grid-cols-1 items-start gap-x-6 sm:grid-cols-3 print:grid-cols-3">
+                {cols.map((col, c) => (
+                <div key={c}>
+                {col.map((grp) => (
+                  <div key={grp.cat} className="mb-2.5 break-inside-avoid">
+                    <p className="m-0 border-b border-bt-navy/70 pb-0.5 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-bt-gold-text">{grp.cat}</p>
+                    {grp.items.map((i, n) => (
+                      <div key={`${i.id}-${n}`} className="grid grid-cols-[11px_auto_1fr] items-start gap-x-1.5 border-b border-bt-sand/70 py-[2px] text-[11px] last:border-0">
+                        <span className="mt-[2px] inline-block h-[10px] w-[10px] border border-bt-charcoal-light" aria-hidden="true" />
+                        <span className="whitespace-nowrap tabular-nums font-semibold text-bt-navy">{qtyText(i.qty)} {i.unitEs || i.unit}</span>
+                        <span>
+                          {i.nameEs || i.name}
+                          {i.name && i.name !== i.nameEs && <span className="text-bt-charcoal-light"> ({i.name})</span>}
+                          {i.note && <span className="block text-[10px] italic text-bt-charcoal-light">{i.note}</span>}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ))}
                 </div>
-              )}
-
-              {groups.map((grp) => (
-                <div key={grp.cat} className="mb-5 break-inside-avoid">
-                  <p className="m-0 border-b border-bt-navy pb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-bt-gold-text">{grp.cat}</p>
-                  {grp.items.map((i, n) => (
-                    <div key={`${i.id}-${n}`} className="grid grid-cols-[22px_88px_1fr] items-start gap-3 border-b border-bt-sand py-2.5 text-[14px]">
-                      <span className="mt-0.5 inline-block h-[16px] w-[16px] border border-bt-charcoal-light" aria-hidden="true" />
-                      <span className="tabular-nums font-semibold text-bt-navy">{qtyText(i.qty)} {i.unitEs || i.unit}</span>
-                      <span className="flex flex-col">
-                        <span>{i.nameEs || i.name}{i.name && i.name !== i.nameEs && <span className="text-bt-charcoal-light"> ({i.name})</span>}</span>
-                        {i.note && <span className="text-[13px] italic text-bt-charcoal-light">{i.note}</span>}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ))}
+                ))}
+              </div>
 
               {g.list.requests && (
-                <div className="mb-2 break-inside-avoid">
-                  <p className="m-0 border-b border-bt-navy pb-1.5 text-[11px] font-semibold uppercase tracking-[0.16em] text-bt-gold-text">Otras solicitudes</p>
-                  <p className="m-0 whitespace-pre-wrap py-3 text-[14px]">{g.list.requests}</p>
+                <div className="mt-1 break-inside-avoid border-t border-bt-sand pt-2">
+                  <p className="m-0 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-bt-gold-text">Otras solicitudes</p>
+                  <p className="m-0 whitespace-pre-wrap text-[11px]">{g.list.requests}</p>
                 </div>
               )}
-              <p className="mt-4 text-[13px] text-bt-charcoal-light">{g.list.items.length} artículos</p>
             </div>
           )}
-          <p className="border-t border-bt-sand px-8 py-5 text-center text-[12px] text-bt-charcoal-light">
+          <p className="m-0 border-t border-bt-sand px-5 py-2 text-center text-[10px] text-bt-charcoal-light">
             Beyond Traveling Concierge · Punta Mita, Nayarit · concierge@beyondtravelingmx.com
           </p>
         </div>
