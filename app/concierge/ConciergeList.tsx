@@ -30,7 +30,7 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
   const is = {
     upcoming: (r: Row) => r.checkOut >= t,
     stay: (r: Row) => r.checkIn <= t && r.checkOut >= t,
-    pending: (r: Row) => r.checkOut >= t && (r.active > r.confirmed || r.guide.state !== "received"),
+    pending: (r: Row) => r.checkOut >= t && (r.active > r.confirmed || r.guide.state !== "received" || !!r.guide.pending),
     past: (r: Row) => r.checkOut < t,
     all: () => true,
     archived: () => true,
@@ -123,7 +123,7 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
               <span className="text-[14px]">{r.villa}</span>
               <span className="text-[13px]">{r.dates}</span>
               <span className="flex flex-col items-start gap-1">
-                <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${GUIDE_STYLE[r.guide.state]}`}>{r.guide.label}</span>
+                <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${GUIDE_STYLE[r.guide.pending ? "incomplete" : r.guide.state]}`}>{r.guide.label}</span>
                 <span className="text-[12px] text-bt-charcoal-light">{r.guide.note}</span>
                 {r.needsSetup && <span className="rounded-full bg-[#F6E0CF] px-2.5 py-1 text-[12px] font-semibold text-[#8A4B12]">Falta elegir lo incluido</span>}
               </span>

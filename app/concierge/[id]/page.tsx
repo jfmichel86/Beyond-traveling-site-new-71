@@ -1,7 +1,7 @@
 import React from "react";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { fmtDate, isPartnerBooking, needsSetup, setupOf, STANDARD_SETUP, GROCERY_LATE_FEE, groupCounts, carArrivalWindow, villaArrivalWindow, vehicleName } from "@/lib/arrival";
+import { fmtDate, isPartnerBooking, needsSetup, setupOf, STANDARD_SETUP, GROCERY_LATE_FEE, groupCounts, carArrivalWindow, villaArrivalWindow, vehicleName, pendingItems } from "@/lib/arrival";
 import type { PanelReservation } from "@/lib/concierge";
 import PanelTop from "../PanelTop";
 import ReservationPanel from "./ReservationPanel";
@@ -69,7 +69,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         arrival={arrivalLine(r)}
         guide={g}
         reminders={guideReminders.map((x) => ({ at: fmtDate(x.at.slice(0, 10), true), by: x.by }))}
-        canRemind={!r.submittedAt && !!r.email && !r.archived && !needsSetup(r)}
+        canRemind={(!r.submittedAt || pendingItems(r, r.answers).length > 0) && !!(r.answers?.main?.email || r.email) && !r.archived && !needsSetup(r)}
         summary={r.summary}
         grocery={{
           received: r.grocery

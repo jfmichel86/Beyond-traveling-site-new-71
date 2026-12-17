@@ -105,8 +105,50 @@ export default function ReservationPanel(p: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Long series (transfers, breakfasts, dinner reservations): one compact row that opens to the list
+  type Group = { id: string; title: string; test: (s: ConciergeService) => boolean; one: string; many: string; sub: string; open: string; close: string; cost: boolean; label?: (s: ConciergeService) => string; menu?: boolean };
+  const GROUPS: Group[] = [
+    {
+      id: "transfers", title: "Traslados", test: (x) => /^(arr|dep)-/.test(x.key), one: "traslado", many: "traslados", sub: "",
+      open: "Ver cada traslado", close: "Ocultar los traslados", cost: true,
+      label: (x) => (x.key.startsWith("arr-") ? "Llegada" : "Salida"),
+    },
+    {
+      id: "breakfasts", title: "Desayunos en la villa", test: (x) => x.key.startsWith("breakfast-"), one: "mañana", many: "mañanas",
+      sub: "incluidos en la renta · siempre con fruta, jugo, café, granola y yogurt", open: "Ver el menú de cada día", close: "Ocultar el menú de cada día", cost: false, menu: true,
+    },
+    {
+      id: "dinners", title: "Reservaciones para cenar", test: (x) => x.key.startsWith("act-") && (x.nameEn === "Dinner reservation" || /^Reservaci[oó]n para cenar/i.test(x.name)),
+      one: "reservación", many: "reservaciones", sub: "se pagan en el restaurante", open: "Ver cada reservación", close: "Ocultar las reservaciones", cost: false,
+    },
+  ];
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  /** "The guest changed this" mark, until the concierge changes the status. */
+  const changeMark = (x: ConciergeService) => {
+    if (!x.guestChangedAt) return null;
+    const [, m, d] = x.guestChangedAt.split("-");
+    const mon = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"][Number(m) - 1] || "";
+    return (
+      <span className="w-fit rounded-sm bg-[#FBEBD3] px-1.5 py-[1px] text-[11.5px] font-semibold text-[#8A4B12]">
+        {x.guestChangeKind === "added" ? "Nuevo pedido del huésped" : "El huésped cambió esto"} · {Number(d)} {mon}
+      </span>
+    );
+  };
+  const groupOf = (x: ConciergeService) => (x.guestRemoved || x.source === "manual" ? undefined : GROUPS.find((g) => g.test(x)));
+  /** "sáb 30 de ene · aterriza 2:29pm" → day "sáb 30 de ene", time "aterriza 2:29pm" */
+  const splitWhen = (when: string) => {
+    const m = /((?:aterriza|recoger|lands|pickup)\s+)?\d{1,2}(?::\d{2})?\s*[ap]\.?\s*m\.?/i.exec(when);
+    const day = (m ? when.replace(m[0], "") : when).replace(/\s*·\s*$|^\s*·\s*/g, "").replace(/\s*·\s*·\s*/g, " · ").trim();
+    return { day, time: m ? m[0] : "" };
+  };
   const patch = (key: string, change: Partial<ConciergeService>) =>
-    setServices((list) => list.map((s) => (s._key === key ? { ...s, ...change } : s)));
+    setServices((list) =>
+      list.map((s) =>
+        s._key === key
+          ? { ...s, ...change, ...("status" in change ? { guestChangedAt: undefined, guestChangeKind: undefined } : {}) } // the concierge saw the guest's change
+          : s
+      )
+    );
   const setCost = (key: string, text: string) => {
     setCosts((c) => ({ ...c, [key]: text }));
     const n = parseFloat(text.replace(/[^0-9.]/g, ""));
@@ -320,7 +362,7 @@ export default function ReservationPanel(p: Props) {
         </div>
         <div className="flex flex-col items-start gap-2 border border-bt-sand bg-white px-5 py-4">
           <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text">Guía de llegada</span>
-          <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${GUIDE_STYLE[p.guide.state]}`}>{p.guide.label}</span>
+          <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${GUIDE_STYLE[p.guide.pending ? "incomplete" : p.guide.state]}`}>{p.guide.label}</span>
           <span className="text-[13px] text-bt-charcoal-light">{p.guide.note}</span>
           {p.reminders.length > 0 && (
             <span className="text-[12px] text-bt-charcoal-light">Último: {p.reminders[p.reminders.length - 1].at} ({p.reminders[p.reminders.length - 1].by})</span>
@@ -371,6 +413,106 @@ export default function ReservationPanel(p: Props) {
         )}
 
         {services.map((s) => {
+          const g = groupOf(s);
+          if (g) {
+            const list = services.filter((x) => groupOf(x) === g);
+            if (list[0]._key !== s._key) return null; // the whole group is drawn at its first item
+            const shown = !!openGroups[g.id];
+            const live = list.filter((x) => !isOff(x.status));
+            const done = list.filter((x) => x.status === "confirmed").length;
+            const same = list.every((x) => x.status === list[0].status) ? list[0].status : null;
+            const total = live.filter((x) => x.charge).reduce((n, x) => n + (x.cost || 0), 0);
+            const first = splitWhen(list[0].when).day;
+            const last = splitWhen(list[list.length - 1].when).day;
+            const detailOf = (x: ConciergeService) => (g.menu ? x.detail.replace(/\s*·\s*fruta, jugo, café, granola y yogurt$/, "") : x.detail);
+            return (
+              <div key={g.id} className="border-t border-bt-sand first:border-t-0 lg:first:border-t">
+                <div className="grid grid-cols-1 gap-3 px-4 py-4 sm:px-6 lg:grid-cols-[2.2fr_1.3fr_1.1fr_1.1fr_2fr_0.9fr] lg:items-center lg:gap-4">
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[14px] font-semibold text-bt-navy">{g.title}</span>
+                    <span className="text-[13px] text-bt-charcoal-light">{[`${list.length} ${list.length === 1 ? g.one : g.many}`, g.sub].filter(Boolean).join(" · ")}</span>
+                    {list.some((x) => x.guestChangedAt) && (
+                      <span className="w-fit rounded-sm bg-[#FBEBD3] px-1.5 py-[1px] text-[11.5px] font-semibold text-[#8A4B12]">
+                        {list.filter((x) => x.guestChangedAt).length} con cambios del huésped · ábrelo para verlos
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setOpenGroups((o) => ({ ...o, [g.id]: !shown }))}
+                      aria-expanded={shown}
+                      className="mt-0.5 flex w-fit items-center gap-1.5 text-[13px] font-semibold text-bt-navy underline underline-offset-4"
+                    >
+                      {shown ? g.close : g.open}
+                      <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" className={shown ? "rotate-180" : ""}><polyline points="6 9 12 15 18 9" /></svg>
+                    </button>
+                  </div>
+                  <span className="text-[13px]">{first}{last && last !== first ? ` → ${last}` : ""}</span>
+                  <div className="flex flex-col items-start gap-1">
+                    <StatusSelect
+                      label={`Estado de todos: ${g.title}`}
+                      value={same || "pending"}
+                      onChange={(v) => setServices((all) => all.map((x) => (groupOf(x) === g ? { ...x, status: v, guestChangedAt: undefined, guestChangeKind: undefined } : x)))}
+                    />
+                    <span className="text-[12px] text-bt-charcoal-light">{same ? "Cambia todos" : "Mixto"} · {done} de {list.length} confirmados</span>
+                  </div>
+                  <span className={`text-[13px] ${g.cost ? "font-semibold text-bt-navy" : "text-bt-charcoal-light"}`}>{g.cost ? `$${total.toLocaleString("en-US")}` : "Sin costo"}</span>
+                  <span className="text-[12px] text-bt-charcoal-light">Notas de cada uno en la lista</span>
+                  <span className="text-[13px] text-bt-charcoal-light">{g.cost ? "Cada uno" : "No"}</span>
+                </div>
+                {shown && (
+                  <div className="mx-4 mb-4 border border-bt-sand sm:mx-6">
+                    {list.map((x) => {
+                      const w = splitWhen(x.when);
+                      const xOff = isOff(x.status);
+                      return (
+                        <div
+                          key={x._key}
+                          className={`grid grid-cols-1 gap-2 border-t border-bt-sand px-3 py-2 first:border-t-0 md:items-center md:gap-3 ${g.cost ? "md:grid-cols-[140px_1fr_auto_100px_170px_56px]" : "md:grid-cols-[150px_1fr_auto_220px]"} ${xOff ? "bg-bt-cream/50" : ""}`}
+                        >
+                          <span className="text-[13px] font-semibold text-bt-navy">
+                            {w.day} <span className="font-normal text-bt-charcoal-light">{w.time}</span>
+                          </span>
+                          <span className={`text-[13px] ${xOff ? "text-bt-charcoal-light line-through" : ""}`}>
+                            {g.label && <b className="font-semibold text-bt-navy">{g.label(x)} · </b>}
+                            {detailOf(x)}
+                            {x.guestChangedAt && <span className="mt-0.5 block">{changeMark(x)}</span>}
+                          </span>
+                          <StatusSelect label={`Estado: ${x.name} ${w.day}`} value={x.status} onChange={(v) => patch(x._key, { status: v })} />
+                          {g.cost && (
+                            <label className="flex min-h-[34px] items-center gap-1 border border-bt-sand-dark bg-white px-2">
+                              <span className="text-[12px] text-bt-charcoal-light">$</span>
+                              <input
+                                aria-label={`Costo: ${x.name} ${w.day}`}
+                                inputMode="decimal"
+                                value={costs[x._key] ?? ""}
+                                onChange={(e) => setCost(x._key, e.target.value)}
+                                placeholder="—"
+                                className="w-full border-0 bg-transparent text-[13px] outline-none"
+                              />
+                            </label>
+                          )}
+                          <input
+                            aria-label={`Notas: ${x.name} ${w.day}`}
+                            value={x.notes}
+                            onChange={(e) => patch(x._key, { notes: e.target.value })}
+                            placeholder="Agregar nota"
+                            className="min-h-[34px] w-full border border-bt-sand-dark px-2.5 text-[13px]"
+                          />
+                          {g.cost && (
+                            <label className="flex items-center gap-1.5 text-[12px]" title="Cobrar al huésped">
+                              <input type="checkbox" checked={x.charge} onChange={() => patch(x._key, { charge: !x.charge })} className="h-[16px] w-[16px] accent-bt-navy" />
+                              <span className="md:hidden">Cobrar al huésped</span>
+                              <span className="hidden md:inline">{x.charge ? "Sí" : "No"}</span>
+                            </label>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          }
           const manual = s.source === "manual";
           const off = isOff(s.status) || s.guestRemoved;
           return (
@@ -392,6 +534,7 @@ export default function ReservationPanel(p: Props) {
                 )}
                 <span className="text-[13px] text-bt-charcoal-light">{s.detail}</span>
                 {s.guestRemoved && <span className="text-[12px] font-semibold text-[#8A4B12]">El huésped ya no lo pide en su guía</span>}
+                {!s.guestRemoved && changeMark(s)}
                 {s.key === "grocery" && !s.guestRemoved && groceryStatus}
               </div>
 

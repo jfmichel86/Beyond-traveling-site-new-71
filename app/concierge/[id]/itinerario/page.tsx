@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, villaArrivalWindow, carArrivalWindow } from "@/lib/arrival";
+import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import PanelTop from "../../PanelTop";
 import PrintButton from "../cuenta/PrintButton";
@@ -11,7 +11,31 @@ import { GROCERY_WHATSAPP, GROCERY_EMAIL } from "@/lib/groceries";
 
 export const dynamic = "force-dynamic";
 
+/** Saved PDF / browser tab: "Itinerary - Guest Name". */
+export async function generateMetadata({ params, searchParams }: { params: { id: string }; searchParams: { v?: string } }) {
+  const version = searchParams?.v === "huesped" ? "Guest version" : "Uso Interno";
+  if (!getSession()) return { title: { absolute: "Itinerary" } };
+  const r = await loadOne(decodeURIComponent(params.id)).catch(() => null);
+  const name = (r?.answers?.main?.name || r?.guestName || "").trim();
+  return { title: { absolute: ["Itinerary", name, version].filter(Boolean).join(" - ") } };
+}
+
 const fold = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+/** Days of the week and months always start with a capital letter ("Sáb, 30 de Ene de 2027"). */
+const DATE_WORDS = /(^|[^a-záéíóúñ])(lunes|martes|miércoles|jueves|viernes|sábado|domingo|lun|mar|mié|jue|vie|sáb|dom|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|setiembre|octubre|noviembre|diciembre|ene|feb|abr|may|jun|jul|ago|sept|sep|oct|nov|dic)(?=[^a-záéíóúñ]|$)/g;
+const capDates = (x: string) => x.replace(DATE_WORDS, (_m, pre: string, w: string) => pre + w.charAt(0).toUpperCase() + w.slice(1));
+/** Same date words inside a line ("sáb 30 de ene"), without touching other words like "mar" (sea). */
+const capInline = (x: string) =>
+  x
+    .replace(/(^|[^a-záéíóúñ])(lun|mar|mié|jue|vie|sáb|dom)(\.?,?\s+\d)/gi, (_m, p: string, w: string, r: string) => p + w.charAt(0).toUpperCase() + w.slice(1) + r)
+    .replace(/(\d\s+de\s+)(ene|feb|mar|abr|may|jun|jul|ago|sept?|oct|nov|dic)/gi, (_m, p: string, w: string) => p + w.charAt(0).toUpperCase() + w.slice(1));
+/** Times always as "2:29 pm" ("2:29pm", "2pm", "2 PM" → "2:29 pm", "2:00 pm"). */
+const fixTimes = (x: string) =>
+  x.replace(/\b(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m\b\.?/gi, (_m, h: string, mm: string | undefined, ap: string) => `${Number(h)}:${mm || "00"} ${ap.toLowerCase()}m`);
+/** "1 personas" → "1 persona" (older saved services). */
+const fixPeople = (x: string) => x.replace(/\b1 personas\b/g, "1 persona").replace(/\b1 people\b/g, "1 person");
+const tidy = (x: string) => fixPeople(fixTimes(capInline(x)));
+const BASICS = /\s*·\s*(fruta, jugo, café, granola y yogurt|fruit, juice, coffee, granola and yogurt)\s*$/i;
 const waPretty = (n: string) => n.replace(/^52(\d{2})(\d{4})(\d{4})$/, "+52 $1 $2 $3");
 
 /** Services that belong to the whole stay, not to a day. */
@@ -55,6 +79,9 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
         cancelled: { label: "Cancelado", cls: "bg-[#E4E4E4] text-[#5A5E65]" },
       };
   const Pill = ({ s }: { s: ServiceStatus }) => {
+    // Guest version: only what is decided (✓ confirmed, not available, cancelled); the rest is being arranged
+    if (guestVersion && (s === "pending" || s === "requested")) return <span />;
+    if (guestVersion && s === "confirmed") return <span className={`whitespace-nowrap rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold leading-tight ${STATUS.confirmed.cls}`}>✓ {STATUS.confirmed.label}</span>;
     const st = STATUS[s] || STATUS.pending;
     return <span className={`whitespace-nowrap rounded-full px-1.5 py-[1px] text-[9.5px] font-semibold leading-tight ${st.cls}`}>{st.label}</span>;
   };
@@ -114,10 +141,20 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
       });
     }
   }
+  // Departure on their own (no transfer): by car, or their own flight
+  if (a?.transport === "no" && (a.ownMode === "car" || a.ownMode === "flight")) {
+    const o = a.ownDeparture;
+    push(o.date || r.checkOut, {
+      key: "departure-own",
+      time: o.time,
+      title: a.ownMode === "car" ? t("Leaving the villa (by car)", "Salida de la villa (en auto)") : t("Departure", "Salida"),
+      detail: a.ownMode === "car" ? "" : [`${flightName(o)} ${t("departs", "sale")} ${o.time || t("(time to be confirmed)", "(hora por confirmar)")}`, t("own transportation", "transporte propio")].join(" · "),
+    });
+  }
   for (const s of dated) {
     const iso = s.sortDate || "";
     // "sáb 19 dic · aterriza 3:45 pm" → time 3:45 pm (label "aterriza" dropped, "recoger" kept under the time)
-    let when = pick(s, "when");
+    let when = capDates(pick(s, "when"));
     // Leading date ("sáb, 19 de dic", "sáb 19 dic", "Sat, Dec 19"): already shown in the day title
     if (iso) when = when.replace(/^\s*[a-záéíóú]{2,4}\.?,?\s+(\d{1,2}(\s+de)?\s+[a-záéíóú]{3,}\.?|[a-z]{3,}\.?\s+\d{1,2})\s*·?\s*/i, "");
     const m = /(?:\b(lands|aterriza|pickup|recoger)\s+)?(\d{1,2}:\d{2}\s*[ap]\.?\s*m\.?)/i.exec(when);
@@ -128,15 +165,87 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
       .map((x) => x.replace(/^\s*·\s*|\s*·\s*$/g, "").trim())
       .filter(Boolean)
       .join(" · ");
+    // Breakfast: the basics are said once, above the list
+    if (s.key.startsWith("breakfast-")) detail = detail.replace(BASICS, "").replace(/^(fruta, jugo, café, granola y yogurt|fruit, juice, coffee, granola and yogurt)$/i, t("Fruit, juice, coffee, granola and yogurt only", "Solo fruta, jugo, café, granola y yogurt"));
+    detail = tidy(detail);
     // Arrival transfer: add the estimated time at the villa
     if (s.key.startsWith("arr-") && a) {
       const f = a.arrivals.find((x) => `arr-${x.id}` === s.key);
       const w = f ? villaArrivalWindow(f.time) : null;
       if (w) detail += t(` · at the villa ~${w.eta}`, ` · a la villa ~${w.eta}`);
     }
-    push(iso, { key: s._key, time, timeLabel, title: pick(s, "name"), detail, status: s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
+    push(iso, { key: s.key, time: fixTimes(time), timeLabel, title: pick(s, "name"), detail, status: s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
   }
-  const order = (row: Row) => (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : parseTime(row.time) ?? 2000);
+  // Own arrival/departure rows: same tidy text
+  for (const rows of days.values()) for (const row of rows) if (row.key.endsWith("-own")) { row.time = fixTimes(row.time); row.detail = tidy(row.detail); }
+
+  // (1) People at the villa each day, from the flights (anyone without a transfer counts for the whole stay)
+  const groupTotal = (a?.people || []).filter((p) => p.name.trim()).length;
+  const arrs = a?.transport === "yes" ? a.arrivals : [];
+  const deps = a?.transport === "yes" ? a.departures : [];
+  const sumP = (l: { people: number }[]) => l.reduce((n, f) => n + (f.people || 0), 0);
+  const occupancy = (iso: string) => {
+    if (!groupTotal || (!arrs.length && !deps.length) || !iso) return null;
+    const base = Math.max(0, groupTotal - sumP(arrs));
+    const n = base + sumP(arrs.filter((f) => f.date <= iso)) - sumP(deps.filter((f) => f.date < iso));
+    return Math.max(0, Math.min(groupTotal, n));
+  };
+  const occVaries = (() => {
+    if (!groupTotal || (!arrs.length && !deps.length)) return false;
+    const ds = [...days.keys()].filter(Boolean);
+    return ds.some((d) => occupancy(d) !== groupTotal);
+  })();
+
+  // (2) Allergies and diets, short, on every meal at the villa (internal version)
+  const dietShort = (a?.diet || [])
+    .filter((x) => x.who || x.tags.length || x.notes.trim())
+    .map((x) => {
+      const tags = x.tags.map((k) => { const d = DIET_TAGS.find((y) => y.key === k); return d ? (es ? d.es : d.en) : k; });
+      const n = x.notes.trim();
+      const what = tags.length ? tags.join(", ") : n.length > 60 ? `${n.slice(0, 60).replace(/\s+\S*$/, "").replace(/[\s,.;:-]+$/, "")}…` : n;
+      return `${x.who || "?"}: ${what}`;
+    })
+    .join(" · ");
+  const isMeal = (k: string) => /^(breakfast|lunch|dinner)-/.test(k);
+
+  // (5) Transfers close in time on the same day: possibly one shared ride (internal version)
+  const shared = new Map<string, string>();
+  const pair = (list: { id: string; date: string; time: string; people: number; party: string; airline: string; flight: string; intl: boolean; private?: boolean }[], prefix: string, gap: number, timeOf: (f: (typeof list)[number]) => number | null) => {
+    for (const f of list)
+      for (const g of list) {
+        if (f.id === g.id || f.date !== g.date) continue;
+        const x = timeOf(f), y = timeOf(g);
+        if (x === null || y === null || Math.abs(x - y) > gap) continue;
+        const together = f.people + g.people;
+        const fits = VEHICLES.find((v) => together <= v.seats);
+        const note = `Posible traslado compartido con ${g.party || "otro grupo"} (${g.private ? "vuelo privado" : `${g.airline} ${g.flight}`.trim()}, ${fixTimes(g.time)}) · juntos ${together} ${together === 1 ? "persona" : "personas"}${fits ? ` · cabe en ${fits.name}` : ""}`;
+        shared.set(`${prefix}${f.id}`, shared.has(`${prefix}${f.id}`) ? `${shared.get(`${prefix}${f.id}`)} · ${note}` : note);
+      }
+  };
+  if (!guestVersion) {
+    pair(arrs, "arr-", 45, (f) => parseTime(f.time));
+    pair(deps, "dep-", 45, (f) => parseTime((!f.private && pickupFor(f.time, f.intl)) || f.time));
+  }
+
+  // (6) The guest's questions and extra requests, highlighted (internal version)
+  const isAsk = (seg: string) => /\?/.test(seg) || /\b(plus|also|please|arrange|need|por favor|favor de|además|también|necesit)/i.test(seg);
+  const DetailText = ({ text }: { text: string }) => {
+    if (guestVersion) return <>{text}</>;
+    const segs = text.split(" · ");
+    return (
+      <>
+        {segs.map((seg, i) => (
+          <React.Fragment key={i}>
+            {i > 0 && " · "}
+            {isAsk(seg) ? <span className="rounded-sm bg-[#FBEBD3] px-1 font-semibold text-[#8A4B12]">{/\?/.test(seg) ? "Pregunta del huésped: " : "Pedido del huésped: "}{seg}</span> : seg}
+          </React.Fragment>
+        ))}
+      </>
+    );
+  };
+
+  // By time; an arrival without a time still goes first on its day
+  const order = (row: Row) => parseTime(row.time) ?? (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : 2000);
   const dayList = [...days.entries()]
     .sort(([x], [y]) => (x || "9999").localeCompare(y || "9999"))
     .map(([iso, rows]) => [iso, rows.sort((p, q) => order(p) - order(q))] as const);
@@ -144,7 +253,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     if (!iso) return t("Date to be confirmed", "Fecha por confirmar");
     const d = new Date(`${iso}T12:00:00`).toLocaleDateString(es ? "es-MX" : "en-US", { weekday: "long", day: "numeric", month: "long" });
     const tag = iso === r.checkIn ? t(" · Arrival", " · Llegada") : iso === r.checkOut ? t(" · Departure", " · Salida") : "";
-    return d.charAt(0).toUpperCase() + d.slice(1) + tag;
+    return capDates(d) + tag;
   };
 
   // ── Group and needs ─────────────────────────────────────────────────────
@@ -163,6 +272,9 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     <p className="m-0 mb-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-bt-gold-text">{children}</p>
   );
   const back = `/concierge/${encodeURIComponent(id)}`;
+  const updated = capDates(
+    new Date().toLocaleString(es ? "es-MX" : "en-US", { timeZone: "America/Bahia_Banderas", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })
+  ).replace(/\./g, "").replace(/\s?a\s?m\b/i, " am").replace(/\s?p\s?m\b/i, " pm");
 
   return (
     <>
@@ -178,7 +290,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
           <PrintButton label="Imprimir / PDF" />
         </div>
 
-        <div className="border border-bt-sand bg-white text-[12px] leading-snug print:border-0">
+        <div className="border border-bt-sand bg-white text-[12px] leading-snug [-webkit-print-color-adjust:exact] [print-color-adjust:exact] print:border-0">
           {/* Header */}
           <div className="flex flex-wrap items-center justify-between gap-3 bg-bt-navy px-5 py-3 text-white">
             <div className="flex items-center gap-4">
@@ -193,9 +305,11 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
               </div>
             </div>
             <p className="m-0 text-right text-[11px] leading-snug text-bt-mist">
-              {fmtDate(r.checkIn, es, true)} → {fmtDate(r.checkOut, es, true)}
+              {capDates(fmtDate(r.checkIn, es, true))} → {capDates(fmtDate(r.checkOut, es, true))}
               <br />
               {nights(r.checkIn, r.checkOut)} {t("nights", "noches")} · Check-in {setup.checkInTime} · Check-out {setup.checkOutTime}
+              <br />
+              <span className="text-[10px] text-bt-gold-light">{t("Updated", "Actualizado")}: {updated}</span>
             </p>
           </div>
 
@@ -207,14 +321,31 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
             </p>
             {!guestVersion && (
               <p className="m-0 text-[11px] text-bt-charcoal-light">
-                {[r.id.startsWith("booking-") ? r.id.slice(8) : "", a?.main.phone || r.phone, a?.main.email || r.email].filter(Boolean).join(" · ")}
+                {[r.id.startsWith("booking-") ? r.id.slice(8) : "", a?.main.phone || r.phone, a?.main.email || r.email, a?.main.address || ""].filter(Boolean).join(" · ")}
               </p>
             )}
             {people.length > 0 && (
-              <p className="m-0 mt-1.5">
-                <b className="text-bt-navy">{t("Group", "Grupo")} ({counts?.total}):</b>{" "}
-                {people.map((p) => `${p.name}${p.age ? ` (${p.age})` : ""}`).join(" · ")}
-              </p>
+              <div className="mt-1.5">
+                <b className="text-bt-navy">{t("Group", "Grupo")} ({counts?.total}):</b>
+                {/* Names top to bottom in 3 columns; numbers, names and ages each line up */}
+                <div className="mt-0.5 grid grid-cols-3 gap-x-6 text-[11.5px]">
+                  {[0, 1, 2].map((c) => {
+                    const per = Math.ceil(people.length / 3);
+                    const col = people.slice(c * per, c * per + per);
+                    return (
+                      <div key={c} className="grid grid-cols-[auto_auto_1fr] content-start gap-x-1.5">
+                        {col.map((p, i) => (
+                          <React.Fragment key={i}>
+                            <span className="py-[1px] text-right tabular-nums text-bt-charcoal-light">{c * per + i + 1}.</span>
+                            <span className="py-[1px]">{p.name}</span>
+                            <span className="py-[1px] tabular-nums text-bt-charcoal-light">{p.age ? `(${p.age})` : ""}</span>
+                          </React.Fragment>
+                        ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
             {guestVersion && (
               <p className="m-0 mt-1">
@@ -235,7 +366,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
                     <div key={s._key} className="py-[2px] text-[11px]">
                       <span>
                         <b className="font-semibold text-bt-navy">{pick(s, "name")}</b>
-                        {pick(s, "detail") && <span className="text-bt-charcoal-light"> · {pick(s, "detail")}</span>}
+                        {pick(s, "detail") && <span className="text-bt-charcoal-light"> · {tidy(pick(s, "detail"))}</span>}
                         {!guestVersion && s.notes && <span className="italic text-[#6B4A12]"> · {s.notes}</span>}
                         <span className="ml-2 inline-block align-[1px]"><Pill s={s.status} /></span>
                       </span>
@@ -257,21 +388,41 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
           <div className="px-5 py-2.5">
             <H>{t("Day by day", "Día por día")}</H>
             {dayList.length === 0 && <p className="m-0 text-bt-charcoal-light">{t("No activities yet.", "Aún no hay actividades.")}</p>}
-            {/* Two days per row, side by side (consecutive left → right); each row starts aligned */}
-            <div className="grid items-start gap-x-6 sm:grid-cols-2 print:grid-cols-2">
+            {all.some((x) => x.key.startsWith("breakfast-") && setup.kitchen !== "chef") && (
+              <p className="m-0 mb-1.5 text-[10.5px] text-bt-charcoal-light">
+                {t("Breakfasts always include fruit, juice, coffee, granola and yogurt.", "Los desayunos siempre incluyen fruta, jugo, café, granola y yogurt.")}
+                {!guestVersion && occVaries && " Las personas en la villa de cada día se calculan con los vuelos."}
+              </p>
+            )}
+            {guestVersion && (
+              <p className="m-0 mb-1.5 text-[10.5px] text-bt-charcoal-light">{t("Items marked ✓ are confirmed; your concierge is arranging the rest.", "Lo marcado con ✓ está confirmado; tu concierge está gestionando lo demás.")}</p>
+            )}
+            {/* One day below the other, in date order */}
+            <div>
             {dayList.map(([iso, rows]) => (
-              <div key={iso || "tbd"} className="mb-2.5 break-inside-avoid">
-                <p className="m-0 border-b border-bt-navy/70 pb-0.5 font-serif text-[13.5px] text-bt-navy">{dayTitle(iso)}</p>
+              <div key={iso || "tbd"} className="mb-3 break-inside-avoid">
+                <p className="m-0 flex items-baseline justify-between gap-3 border-b border-bt-navy/70 pb-0.5">
+                  <span className="font-serif text-[13.5px] text-bt-navy">{dayTitle(iso)}</span>
+                  {!guestVersion && occVaries && occupancy(iso) !== null && (
+                    <span className="whitespace-nowrap text-[10px] font-semibold text-bt-charcoal-light">
+                      {t("At the villa", "En la villa")}: {occupancy(iso)} {occupancy(iso) === 1 ? t("person", "persona") : t("people", "personas")}
+                    </span>
+                  )}
+                </p>
                 {rows.map((row) => (
-                  <div key={row.key} className="grid grid-cols-[52px_1fr_auto] items-start gap-x-2 border-b border-bt-sand/70 py-[3px] text-[11px] last:border-0">
+                  <div key={row.key} className="grid grid-cols-[64px_1fr_auto] items-start gap-x-2 border-b border-bt-sand/70 py-[3px] text-[11px] last:border-0">
                     <span className="whitespace-nowrap tabular-nums leading-tight text-bt-charcoal-light">
                       {row.time}
                       {row.timeLabel && <span className="block text-[8.5px] uppercase tracking-[0.08em]">{row.timeLabel}</span>}
                     </span>
                     <span>
                       <b className={`font-semibold ${row.off ? "text-bt-charcoal-light line-through" : "text-bt-navy"}`}>{row.title}</b>
-                      {row.detail && <span className="text-bt-charcoal-light"> · {row.detail}</span>}
+                      {row.detail && <span className="text-bt-charcoal-light"> · <DetailText text={row.detail} /></span>}
                       {!guestVersion && row.note && <span className="italic text-[#6B4A12]"> · {row.note}</span>}
+                      {!guestVersion && dietShort && isMeal(row.key) && !row.off && (
+                        <span className="block text-[10px] font-semibold text-[#8A4B12]">⚠ {dietShort}</span>
+                      )}
+                      {shared.has(row.key) && !row.off && <span className="block text-[10px] font-semibold text-[#1F6B3A]">↔ {shared.get(row.key)}</span>}
                     </span>
                     {row.status ? <Pill s={row.status} /> : <span />}
                   </div>
@@ -302,8 +453,8 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
           {guestVersion && (
             <p className="m-0 border-t border-bt-sand px-5 py-2 text-[11px] text-bt-charcoal-light">
               {t(
-                "Items marked \"To confirm\" or \"In progress\" are being arranged by your concierge; we'll let you know as soon as they're confirmed. Any changes? Just message your concierge.",
-                "Lo marcado \"Por confirmar\" o \"En proceso\" lo está gestionando tu concierge; te avisaremos en cuanto esté confirmado. ¿Algún cambio? Solo escríbele a tu concierge."
+                "We'll let you know as soon as each item is confirmed. Any changes? Just message your concierge.",
+                "Te avisaremos en cuanto cada cosa esté confirmada. ¿Algún cambio? Solo escríbele a tu concierge."
               )}
             </p>
           )}

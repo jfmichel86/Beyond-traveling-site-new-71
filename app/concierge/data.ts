@@ -2,7 +2,7 @@
 import { conciergeReady, getReservationById, getVillaSetup, listReservations, type PanelReservation, type RememberedSetup } from "@/lib/concierge";
 import { DEMO_PANEL, DEMO_VILLA_SETUPS } from "@/lib/conciergeDemo";
 import { mergeServices, servicesFromAnswers, serviceTotals } from "@/lib/conciergeServices";
-import { fmtDate, needsSetup, villaKey } from "@/lib/arrival";
+import { fmtDate, needsSetup, villaKey, pendingItems, pendingDeadline } from "@/lib/arrival";
 import { cartPrice, daysBetween, type CartUnit } from "@/lib/golfCarts";
 
 export const isDemo = () => !conciergeReady();
@@ -28,12 +28,32 @@ export async function loadVillaSetup(villa: string): Promise<RememberedSetup | n
 
 export const STEP_NAMES = ["Bienvenida", "Tu grupo", "Traslados", "Comidas", "Carritos de golf", "Celebraciones y actividades", "Revisión"];
 
-export type GuideState = { state: "received" | "incomplete" | "not-started"; label: string; note: string };
+export type GuideState = {
+  state: "received" | "incomplete" | "not-started";
+  label: string;
+  note: string;
+  /** Sent, but the menu and/or activities are still to be chosen by the guest. */
+  pending?: boolean;
+};
 
 export function guideState(r: PanelReservation): GuideState {
   const n = r.reminders.filter((x) => !x.kind.startsWith("grocery-")).length;
-  const rem = n ? `${n} recordatorio${n > 1 ? "s" : ""}` : "Sin recordatorios";
-  if (r.submittedAt) return { state: "received", label: `Recibida · ${fmtDate(r.submittedAt.slice(0, 10), true)}`, note: rem };
+  let rem = n ? `${n} recordatorio${n > 1 ? "s" : ""}` : "Sin recordatorios";
+  if (r.submittedAt) {
+    // Opened the guide again and changed something, but hasn't sent it yet
+    const unsent =
+      !!r.draft?.answers && !!r.draft.updatedAt && r.draft.updatedAt > r.submittedAt &&
+      JSON.stringify({ ...r.draft.answers, confirmName: "", confirmed: false }) !== JSON.stringify({ ...r.answers, confirmName: "", confirmed: false });
+    if (unsent) rem = `Está cambiando su guía (aún sin enviar) · ${rem}`;
+    const pend = pendingItems(r, r.answers);
+    if (pend.length) {
+      const what = pend.length === 2 ? "menú y actividades pendientes" : pend[0] === "menu" ? "menú pendiente" : "actividades pendientes";
+      return { state: "received", pending: true, label: `Recibida · ${what}`, note: `Las elige antes del ${fmtDate(pendingDeadline(r), true)} · ${rem}` };
+    }
+    const changed = (r.services || []).filter((x) => x.guestChangedAt).length;
+    if (changed) return { state: "received", pending: true, label: `Cambios del huésped · ${fmtDate(r.submittedAt.slice(0, 10), true)}`, note: `${changed} ${changed === 1 ? "servicio cambió" : "servicios cambiaron"} · ${rem}` };
+    return { state: "received", label: `Recibida · ${fmtDate(r.submittedAt.slice(0, 10), true)}`, note: rem };
+  }
   if (r.draft) return { state: "incomplete", label: "Incompleta", note: `Se quedó en ${STEP_NAMES[r.draft.step] || "el paso " + (r.draft.step + 1)} · ${rem}` };
   return { state: "not-started", label: "Sin abrir", note: rem };
 }
