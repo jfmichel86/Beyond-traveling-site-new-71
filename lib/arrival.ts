@@ -211,6 +211,10 @@ export type ArrivalAnswers = {
   notes: string;
   /** Properties with a professional chef: what the group would like the chef to know. */
   chefNotes?: string;
+  /** The group will choose the dishes later (villas with a cook): the guide can be sent without them. */
+  menuLater?: boolean;
+  /** The group will choose celebrations & activities later. */
+  activitiesLater?: boolean;
   confirmName: string;
   confirmed: boolean;
 };
@@ -545,6 +549,34 @@ export function blankAnswers(r: Reservation): ArrivalAnswers {
   };
 }
 
+// ─── Decide later (menu / activities) ────────────────────────────────────────
+// Guests often stop at the menu because they have to ask the rest of the group.
+// They can send the guide without it and choose later, by this many days before
+// arrival (time for the cook's ingredient list and the shopping).
+export const PENDING_DEADLINE_DAYS = 7;
+export const pendingDeadline = (r: { checkIn: string }) => addDays(r.checkIn, -PENDING_DEADLINE_DAYS);
+
+/** The group left the dishes for later (villas with a cook, with at least one meal planned). */
+export function menuPending(r: Reservation, a: ArrivalAnswers | null | undefined): boolean {
+  if (!a?.menuLater || !Array.isArray(a.meals)) return false;
+  const st = setupOf(r);
+  if (st.kitchen !== "cook") return false;
+  return normalizeAnswers(a).meals.some(
+    (m) =>
+      (m.breakfast.on && m.date !== r.checkIn && mealOffered(st, a, "breakfast")) ||
+      (m.date !== r.checkOut && (["lunch", "dinner"] as const).some((ml) => m[ml].on && mealOffered(st, a, ml)))
+  );
+}
+
+/** What the guest still has to decide after sending the guide. */
+export function pendingItems(r: Reservation, a: ArrivalAnswers | null | undefined): ("menu" | "activities")[] {
+  if (!a) return [];
+  const out: ("menu" | "activities")[] = [];
+  if (menuPending(r, a)) out.push("menu");
+  if (a.activitiesLater) out.push("activities");
+  return out;
+}
+
 /** Plain-text summary for the concierge (Sanity) and the guest's review step. */
 /** Quick reservations (not Discover activities): key stored in the answers → label. */
 export const RESERVATION_LABELS: Record<string, { en: string; es: string }> = {
@@ -580,6 +612,20 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     { label: t("Address", "Dirección"), value: a.main.address },
   ].filter((x) => x.value.trim());
 
+  // Still to decide (sent without the menu / activities)
+  const pend = pendingItems(r, a);
+  if (pend.length) {
+    const by = d(pendingDeadline(r));
+    add(
+      t("Still to decide", "Pendiente"),
+      pend.map((p) =>
+        p === "menu"
+          ? t(`Menu: the group will choose the dishes by ${by}`, `Menú: el grupo elegirá los platillos a más tardar el ${by}`)
+          : t(`Celebrations & activities: the group will add them by ${by}`, `Celebraciones y actividades: el grupo las agregará a más tardar el ${by}`)
+      )
+    );
+  }
+
   // Group
   const c = groupCounts(a.people);
   add(
@@ -610,7 +656,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       ].filter(Boolean).join(", ");
       const pickup = f.private ? null : pickupFor(f.time, f.intl);
       return (
-        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.time ? (f.private ? "~" : `${t("at", "a las")} `) + f.time : t("· time to be confirmed", "· hora por confirmar")} · ${f.people} ${t("people", "personas")} · ${vehicleName(f.vehicle)}` +
+        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.time ? (f.private ? "~" : `${t("at", "a las")} `) + f.time : t("· time to be confirmed", "· hora por confirmar")} · ${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")} · ${vehicleName(f.vehicle)}` +
         (departure && !f.private ? ` · ${kind(f.intl)}${pickup ? ` · ${t("pickup", "recogida")} ${pickup}` : ""}` : "") +
         (extras ? ` · ${extras}` : "")
       );
@@ -654,19 +700,27 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
   const picks = (list: DishPick[]) => list.map((p) => pickText(p, es)).join(", ");
   const st = setupOf(r);
   const chef = st.kitchen === "chef";
+  const cook = st.kitchen === "cook";
   for (const m of normalizeAnswers(a).meals) {
     const parts: string[] = [];
     const bOn = m.breakfast.on && m.date !== r.checkIn && mealOffered(st, a, "breakfast");
     const lOn = m.lunch.on && m.date !== r.checkOut && mealOffered(st, a, "lunch");
     const dOn = m.dinner.on && m.date !== r.checkOut && mealOffered(st, a, "dinner");
+    const tbd = cook && a.menuLater ? ` – ${t("dishes to be chosen", "platillos por elegir")}` : "";
     if (bOn && chef) parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}`);
     else if (bOn)
-      parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}`);
-    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : ""}`);
-    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : ""}`);
+      parts.push(
+        `${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}${!m.breakfast.savory.length && !m.breakfast.sweet.length ? tbd : ""}`
+      );
+    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : tbd}`);
+    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : tbd}`);
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }
-  add(t("Meals", "Comidas"), mealLines, chef ? t("prepared by the chef", "preparadas por el chef") : undefined);
+  add(
+    t("Meals", "Comidas"),
+    mealLines,
+    chef ? t("prepared by the chef", "preparadas por el chef") : pend.includes("menu") ? t(`menu pending · by ${d(pendingDeadline(r))}`, `menú pendiente · a más tardar el ${d(pendingDeadline(r))}`) : undefined
+  );
   if (chef && a.chefNotes?.trim()) add(t("For the chef", "Para el chef"), a.chefNotes.split("\n").map((l) => l.trim()).filter(Boolean));
 
   // Extras
@@ -691,7 +745,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
         ? t("any day", "cualquier día")
         : x.slots.filter((sl) => sl.date).map((sl) => `${d(sl.date)}${sl.time ? ` ${slotTime(sl.time, es)}` : ""}`).join(t(" or ", " o ")) || t("dates to confirm", "fechas por confirmar");
       const act = RESERVATION_LABELS[x.activity] ? (es ? RESERVATION_LABELS[x.activity].es : RESERVATION_LABELS[x.activity].en) : x.activity;
-      return `${x.option || act}${x.option ? ` (${act})` : ""} · ${when}${x.people ? ` · ${x.people} ${t("people", "personas")}` : ""}${x.notes ? ` · ${x.notes}` : ""}`;
+      return `${x.option || act}${x.option ? ` (${act})` : ""} · ${when}${x.people ? ` · ${x.people} ${String(x.people).trim() === "1" ? t("person", "persona") : t("people", "personas")}` : ""}${x.notes ? ` · ${x.notes}` : ""}`;
     })
   );
   if (a.notes.trim()) add(t("Other notes", "Otras notas"), [a.notes.trim()]);

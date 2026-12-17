@@ -68,6 +68,9 @@ export type ConciergeService = {
   notes: string;
   charge: boolean; // charged at check-out
   guestRemoved?: boolean; // the guest no longer asks for it (kept because the concierge had worked on it)
+  /** The guest changed (or newly asked for) this after sending the guide; cleared when the concierge changes its status. */
+  guestChangedAt?: string; // YYYY-MM-DD
+  guestChangeKind?: "changed" | "added";
   /** Extra golf cart (one cart per service): size asked for and dates, for the "Carritos" tab. */
   cart?: { size: CartSize; from: string; to: string };
   // English versions, for the guest's statement (services from the guide only)
@@ -137,7 +140,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `arr-${f.id}`,
         name: t("Arrival transfer", "Traslado de llegada"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
         when: `${d(f.date)} · ${t("lands", "aterriza")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
@@ -150,7 +153,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `dep-${f.id}`,
         name: t("Departure transfer", "Traslado de salida"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
         when: `${d(f.date)}${pickup ? ` · ${t("pickup", "recoger")} ${pickup}` : ""}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
@@ -187,8 +190,31 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
     });
   }
 
-  // Lunch / dinner at the villa: included in the rent (no charge) or added for a fee
+  // Breakfast at the villa (included in the rent): one line per morning with the dishes chosen
   const chef = setup.kitchen === "chef";
+  for (const m of normalizeAnswers(a).meals) {
+    const b = m.breakfast;
+    if (!b.on || m.date === r.checkIn || !mealOffered(setup, a, "breakfast")) continue;
+    const dishes = [
+      b.savory.length ? `${t("Savory", "Salado")}: ${b.savory.map((p) => pickText(p, ES)).join(", ")}` : "",
+      b.sweet.length ? `${t("Sweet", "Dulce")}: ${b.sweet.map((p) => pickText(p, ES)).join(", ")}` : "",
+    ].filter(Boolean);
+    add({
+      key: `breakfast-${m.date}`,
+      name: t("Breakfast at the villa", "Desayuno en la villa"),
+      detail: chef
+        ? t("Menu by the chef", "Menú del chef")
+        : a.menuLater && !dishes.length
+          ? t("Dishes to be chosen", "Platillos por elegir")
+          : [...dishes, t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
+      when: `${d(m.date)} · ${b.time}`,
+      sortDate: m.date,
+      cost: null,
+      charge: false,
+    });
+  }
+
+  // Lunch / dinner at the villa: included in the rent (no charge) or added for a fee
   for (const m of normalizeAnswers(a).meals) {
     if (m.date === r.checkOut) continue;
     for (const meal of ["lunch", "dinner"] as const) {
@@ -262,7 +288,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
     add({
       key: `act-${x.id}`,
       name: x.option || label,
-      detail: [x.option ? label : "", x.people ? `${x.people} ${t("people", "personas")}` : "", x.notes].filter(Boolean).join(" · ") || "—",
+      detail: [x.option ? label : "", x.people ? `${x.people} ${String(x.people).trim() === "1" ? t("person", "persona") : t("people", "personas")}` : "", x.notes].filter(Boolean).join(" · ") || "—",
       when: x.flexible ? t("Any day", "Cualquier día") : slots.map((sl) => `${d(sl.date)}${sl.time ? ` ${slotTime(sl.time, ES)}` : ""}`).join(t(" or ", " o ")) || t("To be confirmed", "Por confirmar"),
       sortDate: slots[0]?.date || r.checkIn,
       cost: null,
@@ -278,7 +304,9 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
  * Keeps the concierge's status, cost, notes and charge; refreshes the description.
  * A request the guest removed disappears if nobody worked on it, or stays marked.
  */
-export function mergeServices(existing: ConciergeService[], fresh: Draft[]): ConciergeService[] {
+export function mergeServices(existing: ConciergeService[], fresh: Draft[], opts: { markChanges?: boolean } = {}): ConciergeService[] {
+  const today = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10); // Punta Mita date
+  const mark = !!opts.markChanges && existing.some((s) => s.source !== "manual");
   const byKey = new Map(existing.map((s) => [s.key, s]));
   const out: ConciergeService[] = [];
   const seen = new Set<string>();
@@ -295,8 +323,13 @@ export function mergeServices(existing: ConciergeService[], fresh: Draft[]): Con
     const m = f.key.match(/^(cart-.+)-(\d+)$/);
     const parent = !old && m ? byKey.get(m[1]) : undefined;
     if (parent) seen.add(parent.key);
-    if (old)
-      out.push({ ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false });
+    if (old) {
+      const changed = mark && (old.detail !== f.detail || old.when !== f.when || old.name !== f.name);
+      out.push({
+        ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false,
+        ...(changed ? { guestChangedAt: today, guestChangeKind: old.guestChangeKind === "added" ? ("added" as const) : ("changed" as const) } : {}),
+      });
+    }
     else if (parent)
       out.push({
         _key: randKey(),
@@ -307,7 +340,7 @@ export function mergeServices(existing: ConciergeService[], fresh: Draft[]): Con
         charge: parent.charge,
       } as ConciergeService);
     else
-      out.push({ _key: randKey(), status: "pending", notes: "", ...f } as ConciergeService);
+      out.push({ _key: randKey(), status: "pending", notes: "", ...f, ...(mark ? { guestChangedAt: today, guestChangeKind: "added" } : {}) } as ConciergeService);
   }
   for (const s of existing) {
     if (seen.has(s.key)) continue;

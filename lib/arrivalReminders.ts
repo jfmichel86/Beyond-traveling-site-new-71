@@ -11,8 +11,8 @@
 import type { PanelReservation } from "@/lib/concierge";
 import { needsSetup } from "@/lib/arrival";
 import { arrivalLink, sendViaSheet, addReminder } from "@/lib/concierge";
-import { arrivalSubject, renderReminderEmail, grocerySubject, renderGroceryReminderEmail } from "@/lib/arrivalEmail";
-import { fmtDate, addDays, GROCERY_FEE, GROCERY_LATE_FEE } from "@/lib/arrival";
+import { arrivalSubject, renderReminderEmail, grocerySubject, renderGroceryReminderEmail, renderPendingReminderEmail } from "@/lib/arrivalEmail";
+import { fmtDate, addDays, GROCERY_FEE, GROCERY_LATE_FEE, pendingItems, pendingDeadline, PENDING_DEADLINE_DAYS } from "@/lib/arrival";
 import { GROCERY_DEADLINE_DAYS } from "@/lib/groceryList";
 
 const DAY = 86400_000;
@@ -67,6 +67,64 @@ export async function sendReminder(r: PanelReservation, kind: "not-started" | "i
   await sendViaSheet({
     email: r.email,
     subject: prefix + arrivalSubject(lang, name, r.villa, r.checkIn, r.checkOut),
+    html,
+    text,
+    bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+  });
+  await addReminder(r.id, tag, by);
+}
+
+// ─── Menu / activities left for later ───────────────────────────────────────
+// The guest sent the guide but the group will choose the dishes (or activities)
+// later, by 7 days before arrival. Reminders at 14, 10 and 8 days before arrival
+// and on the last day (7), then one more if it's still missing. Never in the first
+// 2 days after sending, nor within 2 days of arrival.
+
+const PENDING_MILESTONES = [14, 10, 8, PENDING_DEADLINE_DAYS];
+
+/** Tags start with "pending-". */
+export function pendingReminderDue(r: PanelReservation, now = Date.now()): string | null {
+  if (r.archived || !r.submittedAt || !r.answers) return null;
+  if (!pendingItems(r, r.answers).length) return null;
+  const email = r.answers.main?.email || r.email;
+  if (!email || !/@/.test(email)) return null;
+  if (now - new Date(r.submittedAt).getTime() < 2 * DAY) return null;
+  const days = daysToArrival(r);
+  if (days < 2) return null;
+  const sent = new Set(r.reminders.map((x) => x.kind));
+  const tag = days < PENDING_DEADLINE_DAYS ? "pending-late" : (() => {
+    const target = PENDING_MILESTONES.filter((m) => days <= m).sort((a, b) => a - b)[0];
+    return target ? `pending-before-${target}` : null;
+  })();
+  return tag && !sent.has(tag) ? tag : null;
+}
+
+export async function sendPendingReminder(r: PanelReservation, tag: string, by: string) {
+  const email = r.answers?.main?.email || r.email;
+  if (!email || !/@/.test(email)) throw new Error("This reservation has no guest email.");
+  const items = pendingItems(r, r.answers);
+  if (!items.length) throw new Error("Nothing pending.");
+  const lang = reminderLang(r);
+  const es = lang === "es";
+  const name = r.answers?.main?.name?.trim() || r.guestName;
+  const deadlineIso = pendingDeadline(r);
+  const deadline = new Date(`${deadlineIso}T12:00:00`).toLocaleDateString(es ? "es-MX" : "en-US", { weekday: "long", month: "long", day: "numeric" });
+  const { html, text } = renderPendingReminderEmail({
+    lang,
+    items,
+    guestName: name,
+    villa: r.villa,
+    dates: `${fmtDate(r.checkIn, es, true)} → ${fmtDate(r.checkOut, es, true)}`,
+    deadline,
+    late: daysToArrival(r) < PENDING_DEADLINE_DAYS,
+    link: `${arrivalLink(r, lang)}?go=${items.includes("menu") ? "menu" : "activities"}`,
+  });
+  const what = items.includes("menu")
+    ? es ? "Menú pendiente" : "Menu to choose"
+    : es ? "Actividades pendientes" : "Activities to choose";
+  await sendViaSheet({
+    email,
+    subject: `${es ? "Recordatorio" : "Reminder"} · ${what} · ${arrivalSubject(lang, name, r.villa, r.checkIn, r.checkOut)}`,
     html,
     text,
     bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",

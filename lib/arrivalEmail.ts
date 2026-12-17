@@ -84,9 +84,30 @@ function letter(o: { lang: "en" | "es"; preheader: string; body: string }): stri
 </body></html>`;
 }
 
+/** What the guest changed when sending the guide again: per section, lines added and removed. */
+export type GuideChange = { section: string; added: string[]; removed: string[] };
+
+export function guideChanges(before: Itinerary, after: Itinerary): GuideChange[] {
+  const out: GuideChange[] = [];
+  const g = (it: Itinerary) => it.guest.map((x) => `${x.label}: ${x.value}`);
+  const diff = (section: string, a: string[], b: string[]) => {
+    const added = b.filter((x) => !a.includes(x));
+    const removed = a.filter((x) => !b.includes(x));
+    if (added.length || removed.length) out.push({ section, added, removed });
+  };
+  diff("Main guest", g(before), g(after));
+  const titles = Array.from(new Set([...before.sections.map((s) => s.title), ...after.sections.map((s) => s.title)]));
+  for (const title of titles) {
+    const a = before.sections.find((s) => s.title === title);
+    const b = after.sections.find((s) => s.title === title);
+    diff(title, [...(a?.items || []), ...(a?.note ? [`(${a.note})`] : [])], [...(b?.items || []), ...(b?.note ? [`(${b.note})`] : [])]);
+  }
+  return out;
+}
+
 export function renderArrivalEmail(
   it: Itinerary,
-  o: { audience: Audience; link: string; guestName: string; bookingId?: string }
+  o: { audience: Audience; link: string; guestName: string; bookingId?: string; changes?: GuideChange[] | null }
 ): string {
   const es = it.lang === "es";
   const t = (en: string, esText: string) => (es ? esText : en);
@@ -120,11 +141,16 @@ export function renderArrivalEmail(
     });
   }
 
+  const updated = o.audience === "concierge" && Array.isArray(o.changes);
   const title =
-    o.audience === "concierge" ? "Arrival guide received" : t("Your arrival guide", "Tu guía de llegada");
+    o.audience === "concierge" ? (updated ? "Arrival guide CHANGED" : "Arrival guide received") : t("Your arrival guide", "Tu guía de llegada");
   const intro =
     o.audience === "concierge"
-      ? `<b>${esc(o.guestName)}</b> sent their arrival guide${o.bookingId ? ` (${esc(o.bookingId)})` : ""}. Reply to this email to write to the guest directly.`
+      ? updated
+        ? o.changes!.length
+          ? `<b>${esc(o.guestName)}</b> changed their arrival guide${o.bookingId ? ` (${esc(o.bookingId)})` : ""}. What changed is first; the full, updated guide is below. In the panel, the services that changed are marked until you update their status.`
+          : `<b>${esc(o.guestName)}</b> sent their arrival guide again${o.bookingId ? ` (${esc(o.bookingId)})` : ""}, with no changes.`
+        : `<b>${esc(o.guestName)}</b> sent their arrival guide${o.bookingId ? ` (${esc(o.bookingId)})` : ""}. Reply to this email to write to the guest directly.`
       : t(
           `Hi ${esc(first)}, thank you! We received your arrival guide. Here is a copy of everything you sent. Your concierge will check availability and prepare your itinerary.`,
           `Hola ${esc(first)}, ¡gracias! Recibimos tu guía de llegada. Esta es una copia de todo lo que nos enviaste. Tu concierge revisará la disponibilidad y preparará tu itinerario.`
@@ -139,6 +165,25 @@ export function renderArrivalEmail(
         <td style="padding:4px 0;font:14px/1.5 ${SANS};color:${TEXT}">${esc(g.value)}</td></tr>`
     )
     .join("");
+
+  const changeBlock =
+    updated && o.changes!.length
+      ? `<tr><td style="padding:22px 32px 0">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFF6E8;border-left:3px solid #C7782A">
+          <tr><td style="padding:14px 18px">
+            <p style="margin:0 0 6px;font:600 11px/1.4 ${SANS};letter-spacing:2px;text-transform:uppercase;color:#8A4B12">What changed</p>
+            ${o.changes!
+              .map(
+                (c) =>
+                  `<p style="margin:10px 0 2px;font:600 13px/1.4 ${SANS};color:${NAVY}">${esc(c.section)}</p>` +
+                  c.added.map((x) => `<p style="margin:2px 0;font:14px/1.5 ${SANS};color:#1F6B3A"><b>+ New:</b> ${esc(x)}</p>`).join("") +
+                  c.removed.map((x) => `<p style="margin:2px 0;font:14px/1.5 ${SANS};color:#A23B2A"><b>− Before:</b> <span style="text-decoration:line-through">${esc(x)}</span></p>`).join("")
+              )
+              .join("")}
+          </td></tr>
+        </table>
+      </td></tr>`
+      : "";
 
   const sections = it.sections
     .map((sec) => {
@@ -177,6 +222,7 @@ export function renderArrivalEmail(
         </td></tr>
       </table>
     </td></tr>
+    ${changeBlock}
     ${sections}
     <tr><td align="center" style="padding:30px 32px 8px">
       <a href="${esc(o.link)}" style="display:inline-block;background:${NAVY};color:#ffffff;text-decoration:none;font:600 13px/1 ${SANS};letter-spacing:2px;text-transform:uppercase;padding:15px 26px">${esc(button)}</a>
@@ -245,6 +291,50 @@ export function renderReminderEmail(o: {
       para(esc(t("If you have any questions, just reply to this email.", "Si tienes alguna pregunta, solo responde a este correo."))),
   });
   const text = `${title}\n\n${body}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
+  return { html, text };
+}
+
+/** Reminder for a guest who sent the guide but left the menu and/or activities for later. */
+export function renderPendingReminderEmail(o: {
+  lang: "en" | "es";
+  items: ("menu" | "activities")[];
+  guestName: string;
+  villa: string;
+  dates: string;
+  deadline: string; // "Wednesday, December 30" / "miércoles 30 de diciembre"
+  late: boolean; // the deadline already passed
+  link: string;
+}): { html: string; text: string } {
+  const es = o.lang === "es";
+  const t = (en: string, esText: string) => (es ? esText : en);
+  const first = (o.guestName || "").trim().split(/\s+/)[0] || "";
+  const menu = o.items.includes("menu");
+  const acts = o.items.includes("activities");
+  const what = menu && acts
+    ? t("the menu and your celebrations & activities", "el menú y sus celebraciones y actividades")
+    : menu ? t("the menu", "el menú") : t("your celebrations & activities", "sus celebraciones y actividades");
+  const body = o.late
+    ? t(
+        `Hi ${first}, thank you for sending your arrival guide for ${o.villa}. We still need ${what}. Please choose ${menu && !acts ? "the dishes" : "them"} as soon as you can, so we can get everything ready${menu ? " and the cook can plan the shopping" : ""}.`,
+        `Hola ${first}, gracias por enviar tu guía de llegada para ${o.villa}. Todavía nos falta ${what}. Elígelo lo antes posible para tener todo listo${menu ? " y que la cocinera pueda planear las compras" : ""}.`
+      )
+    : t(
+        `Hi ${first}, thank you for sending your arrival guide for ${o.villa}. You told us your group would decide ${what} later. Please choose by ${o.deadline}, so we have time to prepare everything${menu ? " and the cook can plan the shopping" : ""}. It only takes a few minutes, from the same link.`,
+        `Hola ${first}, gracias por enviar tu guía de llegada para ${o.villa}. Nos dijiste que tu grupo decidiría ${what} después. Elígelo a más tardar el ${o.deadline}, para tener tiempo de preparar todo${menu ? " y que la cocinera planee las compras" : ""}. Solo toma unos minutos, desde el mismo enlace.`
+      );
+  const buttonText = menu ? t("Choose the menu", "Elegir el menú") : t("Add celebrations & activities", "Agregar celebraciones y actividades");
+  const html = letter({
+    lang: o.lang,
+    preheader: o.late ? `${o.villa} · ${o.dates}` : t(`Please choose by ${o.deadline}`, `Elígelo a más tardar el ${o.deadline}`),
+    body:
+      head(t(`Hi ${first},`, `Hola ${first}:`)) +
+      para(esc(noGreeting(body))) +
+      card(o.villa, esc(o.dates), o.late ? [] : [[t("Choose by", "Elígelo antes del"), esc(o.deadline)]]) +
+      htmlButton(o.link, buttonText) +
+      (menu && acts ? para(esc(t("After the menu, you'll find celebrations & activities two steps ahead.", "Después del menú, encuentras celebraciones y actividades dos pasos más adelante."))) : "") +
+      para(esc(t("If you have any questions, just reply to this email.", "Si tienes alguna pregunta, solo responde a este correo."))),
+  });
+  const text = `${body}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
   return { html, text };
 }
 
