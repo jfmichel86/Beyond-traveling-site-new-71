@@ -6,8 +6,8 @@ import type { PanelReservation } from "@/lib/concierge";
 import PanelTop from "../PanelTop";
 import ReservationPanel from "./ReservationPanel";
 import { guideState, isDemo, loadOne, loadVillaSetup, nights, peopleText, servicesOf } from "../data";
-import { daysToArrival, groceryDeadline, isGroceryReminder } from "@/lib/arrivalReminders";
-import { GROCERY_DEADLINE_DAYS } from "@/lib/groceryList";
+import { daysToArrival, groceryDeadline, isGroceryReminder, isFamilyGroceryReminder } from "@/lib/arrivalReminders";
+import { GROCERY_DEADLINE_DAYS, familyList, familyGroceryLink } from "@/lib/groceryList";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,7 @@ export default async function ReservationPage({ params }: { params: { id: string
     : peopleText(r);
   const g = guideState(r);
   const guideReminders = r.reminders.filter((x) => !isGroceryReminder(x.kind));
-  const groceryReminders = r.reminders.filter((x) => isGroceryReminder(x.kind));
+  const groceryReminders = r.reminders.filter((x) => isGroceryReminder(x.kind) && !isFamilyGroceryReminder(x.kind));
   const lastGr = groceryReminders[groceryReminders.length - 1];
   const email = a?.main.email || r.email || "";
   const lateFeeMxn = GROCERY_LATE_FEE[r.propertyType];
@@ -88,6 +88,21 @@ export default async function ReservationPage({ params }: { params: { id: string
           lastReminder: lastGr ? `${fmtDate(lastGr.at.slice(0, 10), true)} (${lastGr.by})` : "",
           canRemind: !r.grocery && !!email && !r.archived && daysToArrival(r) >= 0,
           lateFee: groceryLate && lateFeeMxn ? `Llegó tarde: aplica tarifa de MXN ${lateFeeMxn.toLocaleString("en-US")}` : "",
+          families: (r.groceryFamilies || []).map((f) => {
+            const saved = familyList(f);
+            const rem = r.reminders.filter((x) => isFamilyGroceryReminder(x.kind, f._key));
+            const last = rem[rem.length - 1];
+            return {
+              key: f._key,
+              name: f.name,
+              contact: [f.phone, f.email].filter(Boolean).join(" · "),
+              received: saved ? `Lista recibida · ${fmtDate(saved.sentAt.slice(0, 10), true)}${saved.times > 1 ? ` (actualizada ${saved.times} veces)` : ""}` : "",
+              items: saved ? saved.list.items.length : 0,
+              reminders: last ? `${rem.length} correo${rem.length > 1 ? "s" : ""} · último ${fmtDate(last.at.slice(0, 10), true)} (${last.by})` : "Sin correos",
+              link: familyGroceryLink(f, r.villa, r.checkIn, "https://www.beyondtravelingmx.com"),
+              canRemind: !saved && /@/.test(f.email) && !r.archived && daysToArrival(r) >= 0,
+            };
+          }),
         }}
         setup={{
           initial: r.setup?.configured
@@ -106,7 +121,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         }}
         initial={{ services: servicesOf(r), generalNotes: r.generalNotes, addVat: r.addVat }}
         unsaved={!r.services.length && servicesOf(r).length > 0}
-        canReset={!!r.submittedAt || !!r.draft || !!r.grocery || r.services.length > 0}
+        canReset={!!r.submittedAt || !!r.draft || !!r.grocery || (r.groceryFamilies || []).length > 0 || r.services.length > 0}
         archived={r.archived ? `Archivada${r.archivedAt ? ` el ${fmtDate(r.archivedAt.slice(0, 10), true)}` : ""}${r.archivedBy ? ` por ${r.archivedBy}` : ""}.` : ""}
       />
     </>

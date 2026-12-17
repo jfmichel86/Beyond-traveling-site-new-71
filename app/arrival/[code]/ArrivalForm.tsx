@@ -67,7 +67,7 @@ import Image from "next/image";
 import { servicesFromAnswers } from "@/lib/conciergeServices";
 import "@/app/properties/villa.css";
 import "@/app/groceries/groceries.css";
-import { GROCERY_DEADLINE_DAYS } from "@/lib/groceryList";
+import { GROCERY_DEADLINE_DAYS, MAX_GROCERY_FAMILIES, type GroceryFamilyView } from "@/lib/groceryList";
 import "./arrival.css";
 
 export type Option = {
@@ -467,6 +467,138 @@ function DishGrid({
   );
 }
 
+/** Grocery step: another family in the group sends their own list (their own link; billed to the main guest). */
+function GroceryFamilies({ code, villa, list, setList, es, closed }: { code: string; villa: string; list: GroceryFamilyView[]; setList: React.Dispatch<React.SetStateAction<GroceryFamilyView[]>>; es: boolean; closed: boolean }) {
+  const t = (en: string, esText: string) => (es ? esText : en);
+  const [adding, setAdding] = useState(false);
+  const [form, setForm] = useState({ name: "", email: "", phone: "" });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState<Record<string, string>>({});
+  const full = (link: string) => (typeof window !== "undefined" ? window.location.origin : "https://www.beyondtravelingmx.com") + link;
+  const shareText = (f: GroceryFamilyView) => {
+    const first = f.name.trim().split(/\s+/)[0];
+    return f.lang === "es"
+      ? `¡Hola ${first}! Aquí puedes elegir la despensa de tu familia para nuestra estancia en ${villa}:`
+      : `Hi ${first}! Here you can choose your family's groceries for our stay at ${villa}:`;
+  };
+
+  const add = async () => {
+    const name = form.name.trim();
+    if (!name) return setErr(t("Please write their name.", "Escribe su nombre."));
+    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return setErr(t("Please check the email.", "Revisa el correo."));
+    setBusy(true);
+    setErr("");
+    try {
+      const res = await fetch(`/api/arrival/${encodeURIComponent(code)}/grocery-family`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, email: form.email.trim(), phone: form.phone.trim(), lang: es ? "es" : "en" }),
+      });
+      const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; family?: GroceryFamilyView & { emailed?: boolean } };
+      if (!res.ok || !j.family) {
+        setErr(
+          j.error === "closed"
+            ? t("Your arrival guide is already closed. Please write to your concierge.", "Tu guía de llegada ya está cerrada. Escríbele a tu concierge.")
+            : j.error === "max"
+              ? t("You can add up to 4 families.", "Puedes agregar hasta 4 familias.")
+              : t("We couldn't save it. Please try again.", "No se pudo guardar. Inténtalo de nuevo.")
+        );
+        return;
+      }
+      const f = j.family;
+      setList((l) => [...l, f]);
+      setNote((n) => ({
+        ...n,
+        [f.key]: f.emailed
+          ? t(`We emailed ${f.email} their link. You can also share it by WhatsApp.`, `Le mandamos su enlace a ${f.email}. También puedes compartírselo por WhatsApp.`)
+          : t("Share their link by WhatsApp or copy it.", "Compártele su enlace por WhatsApp o cópialo."),
+      }));
+      setForm({ name: "", email: "", phone: "" });
+      setAdding(false);
+    } catch {
+      setErr(t("We couldn't save it. Please try again.", "No se pudo guardar. Inténtalo de nuevo."));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (f: GroceryFamilyView) => {
+    if (!window.confirm(t(`Remove ${f.name}? Their link will stop working.`, `¿Quitar a ${f.name}? Su enlace dejará de funcionar.`))) return;
+    const res = await fetch(`/api/arrival/${encodeURIComponent(code)}/grocery-family`, {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: f.key }),
+    }).catch(() => null);
+    if (res?.ok) setList((l) => l.filter((x) => x.key !== f.key));
+    else window.alert(t("We couldn't remove it. Please try again.", "No se pudo quitar. Inténtalo de nuevo."));
+  };
+
+  const whatsapp = (f: GroceryFamilyView) => {
+    const digits = f.phone.replace(/[^\d]/g, "");
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(`${shareText(f)} ${full(f.link)}`)}`, "_blank", "noopener");
+  };
+  const copy = async (f: GroceryFamilyView) => {
+    try {
+      await navigator.clipboard.writeText(full(f.link));
+      setNote((n) => ({ ...n, [f.key]: t("Link copied.", "Enlace copiado.") }));
+    } catch {
+      window.prompt(t("Copy their link:", "Copia su enlace:"), full(f.link));
+    }
+  };
+
+  return (
+    <div className="arr-fam">
+      <p className="arr-card-title">{t("Another family in your group?", "¿Otra familia en tu grupo?")}</p>
+      <p className="arr-hint">
+        {t(
+          "If someone from another family will choose their own groceries, add them here. They get their own link and their list stays separate. Everything goes on your account.",
+          "Si alguien de otra familia va a elegir su propia despensa, agrégalo aquí. Recibe su propio enlace y su lista se guarda aparte. Todo se suma a tu cuenta."
+        )}
+      </p>
+
+      {list.map((f) => (
+        <div key={f.key} className="arr-fam-row">
+          <div className="arr-fam-head">
+            <span className="arr-fam-name">{f.name}</span>
+            <span className={`arr-fam-status${f.sent ? " is-sent" : ""}`}>{f.sent ? t("List received ✓", "Lista recibida ✓") : t("Waiting for their list", "Esperando su lista")}</span>
+          </div>
+          {!f.sent && (
+            <div className="arr-later-actions">
+              <button type="button" className="arr-choice" onClick={() => whatsapp(f)}>{t("Send by WhatsApp", "Enviar por WhatsApp")}</button>
+              <button type="button" className="arr-link" onClick={() => copy(f)}>{t("Copy link", "Copiar enlace")}</button>
+              {!closed && <button type="button" className="arr-link" onClick={() => remove(f)}>{t("Remove", "Quitar")}</button>}
+            </div>
+          )}
+          {note[f.key] && !f.sent && <p className="arr-hint">{note[f.key]}</p>}
+        </div>
+      ))}
+
+      {!closed && list.length < MAX_GROCERY_FAMILIES && (
+        adding ? (
+          <div className="arr-fam-form">
+            <div className="iq-field"><span className="iq-label">{t("Name", "Nombre")}</span>
+              <input className="iq-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t("Who will send the list", "Quién enviará la lista")} /></div>
+            <div className="iq-field"><span className="iq-label">{t("Email (we'll send them the link)", "Correo (le mandamos el enlace)")}</span>
+              <input className="iq-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
+            <div className="iq-field"><span className="iq-label">{t("WhatsApp (optional)", "WhatsApp (opcional)")}</span>
+              <input className="iq-input" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+1 555 123 4567" /></div>
+            {err && <p className="arr-warn">{err}</p>}
+            <div className="arr-later-actions">
+              <button type="button" className="arr-primary" disabled={busy} onClick={add}>{busy ? t("Saving…", "Guardando…") : t("Add and send their link", "Agregar y enviar su enlace")}</button>
+              <button type="button" className="arr-link" onClick={() => { setAdding(false); setErr(""); }}>{t("Cancel", "Cancelar")}</button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" className="arr-add" onClick={() => setAdding(true)}>
+            + {list.length ? t("Add another family", "Agregar otra familia") : t("Add a family that will send its own list", "Agregar una familia que enviará su propia lista")}
+          </button>
+        )
+      )}
+    </div>
+  );
+}
+
 /** Share a page with the rest of the group: the phone's share menu, or WhatsApp on a computer. */
 async function shareWithGroup(url: string, text: string) {
   try {
@@ -605,7 +737,7 @@ const CONCIERGE_WA = "523316029391";
 /** "sáb 19 dic" → "Sáb 19 Dic" */
 const capDate = (x: string) => x.replace(/(^|[^a-záéíóúñ])([a-záéíóúñ]{3,})(?=[^a-záéíóúñ]|$)/gi, (m, p: string, w: string) => (/^(de|y|a|las)$/i.test(w) ? m : p + w.charAt(0).toUpperCase() + w.slice(1)));
 
-export default function ArrivalForm({ reservation, menus, partner = false, photo = null, locked = [] }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null; locked?: { key: string; confirmed: boolean }[] }) {
+export default function ArrivalForm({ reservation, menus, partner = false, photo = null, locked = [], families = [] }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null; locked?: { key: string; confirmed: boolean }[]; families?: GroceryFamilyView[] }) {
   const es = isEsPath(usePathname() || "/");
   const t = (en: string, esText: string) => (es ? esText : en);
   const r = reservation;
@@ -664,6 +796,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
   const [a, setA] = useState<ArrivalAnswers>(() => (r.answers ? { ...blankAnswers(r), ...r.answers } : blankAnswers(r)));
   const [stepError, setStepError] = useState("");
+  const [fams, setFams] = useState<GroceryFamilyView[]>(families);
   const [discoverCat, setDiscoverCat] = useState(menus.discover[0]?.slug || "");
   const [step, setStep] = useState(0);
   const [loaded, setLoaded] = useState(false);
@@ -1189,6 +1322,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   </p>
                 ) : (
                   <p className="arr-rv-line">{a.grocery === "no" ? t("No, thanks", "No, gracias") : "—"}</p>
+                )}
+                {a.grocery === "yes" && fams.length > 0 && (
+                  <p className="arr-rv-line">
+                    {t("Their own list: ", "Su propia lista: ")}
+                    {fams.map((f) => `${f.name} (${f.sent ? t("received", "recibida") : t("pending", "pendiente")})`).join(", ")}
+                  </p>
                 )}
               </div>
               <div>
@@ -2084,6 +2223,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 {t("Open the grocery list ↗", "Abrir la lista de despensa ↗")}
               </a>
               <p className="arr-hint">{t(`Prefer to do it later? No problem: just send it by ${fmtDate(addDays(r.checkIn, -GROCERY_DEADLINE_DAYS), es)} so we have time to shop.`, `¿Prefieres hacerlo después? Sin problema: solo mándala a más tardar el ${fmtDate(addDays(r.checkIn, -GROCERY_DEADLINE_DAYS), es)} para tener tiempo de comprar.`)}</p>
+              <GroceryFamilies code={r.code} villa={r.villa} list={fams} setList={setFams} es={es} closed={closed} />
             </div>
           )}
 

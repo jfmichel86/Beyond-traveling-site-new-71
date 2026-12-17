@@ -104,7 +104,7 @@ export async function POST(req: Request, { params }: { params: { code: string } 
       // A change: only the guest's copy now; the concierge gets it in today's summary
       const email = answers.main.email?.trim() || reservation.email || "";
       if (/@/.test(email))
-        await sendViaSheet({ email, subject: guestSubject, html: guestHtml, text: guestSummary, bookingId }).catch((err) => console.error(err));
+        await sendViaSheet({ email, subject: guestSubject, html: guestHtml, text: guestSummary, bookingId, thread: "guest", guestEmail: reservation.email || email }).catch((err) => console.error(err));
     }
     return NextResponse.json({ ok: true });
   } catch (err) {

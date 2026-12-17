@@ -81,7 +81,7 @@ export async function POST(req: Request, { params }: { params: { id: string } })
     highDemand: !!(highDemandOf(r.checkIn) || highDemandOf(addDays(r.checkOut, -1))),
   });
   try {
-    await sendViaSheet({ email, subject, html, text, bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "" });
+    await sendViaSheet({ email, subject, html, text, bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "", thread: "guest", guestEmail: r.email || email });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ ok: false, error: "send-failed", services }, { status: 500 });

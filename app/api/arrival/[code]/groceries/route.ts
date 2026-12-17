@@ -2,7 +2,7 @@
 // and lets concierge@ know by email.
 // POST /api/arrival/<code>/groceries  { list }
 import { NextResponse } from "next/server";
-import { getReservation, getReservationById, isValidCode, saveGroceryList, sendViaSheet } from "@/lib/concierge";
+import { getReservation, getReservationById, getReservationByGroceryCode, isValidCode, saveFamilyGroceryList, saveGroceryList, sendViaSheet } from "@/lib/concierge";
 import { cleanGroceryList, groceryTextEs } from "@/lib/groceryList";
 import { GROCERY_EMAIL } from "@/lib/groceries";
 import { renderGroceryReceivedEmail, grocerySubject } from "@/lib/arrivalEmail";
@@ -28,14 +28,25 @@ export async function POST(req: Request, { params }: { params: { code: string } 
   if (code === "demo") return NextResponse.json({ ok: true, demo: true });
 
   try {
-    const r = await getReservation(code);
+    // The main guest's code, or the code of another family in the group (their own list, same bill)
+    const main = await getReservation(code);
+    const fam = main ? null : await getReservationByGroceryCode(code);
+    const r = main || fam?.reservation;
     if (!r) return NextResponse.json({ ok: false, error: "not-found" }, { status: 404 });
-    const again = !!(await getReservationById(r.id))?.grocery;
-    await saveGroceryList(r.id, list);
+    const family = fam?.family;
+    let again: boolean;
+    if (family) {
+      again = !!family.sentAt;
+      await saveFamilyGroceryList(r.id, family._key, list);
+    } else {
+      again = !!(await getReservationById(r.id))?.grocery;
+      await saveGroceryList(r.id, list);
+    }
 
     // Heads-up to the concierge (doesn't block the guest if email fails)
     try {
-      const guest = r.answers?.main?.name || r.guestName;
+      const mainName = r.answers?.main?.name || r.guestName;
+      const guest = family ? `${family.name} (otra familia del grupo de ${mainName})` : mainName;
       const { html, text } = renderGroceryReceivedEmail({
         guestName: guest,
         villa: r.villa,
@@ -53,6 +64,8 @@ export async function POST(req: Request, { params }: { params: { code: string } 
         html,
         text,
         bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+        thread: "internal",
+        guestEmail: r.email || r.answers?.main?.email || "",
       });
     } catch (err) {
       console.error("Grocery heads-up email failed:", err);

@@ -53,6 +53,8 @@ type Props = {
     canRemind: boolean;
     /** "Llegó tarde: aplica tarifa de MXN 1,400", or "". */
     lateFee: string;
+    /** Other families of the group who send their own list (billed to this guest). */
+    families: { key: string; name: string; contact: string; received: string; items: number; reminders: string; link: string; canRemind: boolean }[];
   };
   initial: { services: ConciergeService[]; generalNotes: string; addVat: boolean };
   /** Services were just built from the guest's answers and aren't saved yet. */
@@ -234,19 +236,83 @@ export default function ReservationPanel(p: Props) {
     }
   };
 
+  const [famRemind, setFamRemind] = useState<Record<string, "sending" | "sent" | "error">>({});
+  const [famCopied, setFamCopied] = useState("");
+  const sendFamilyReminder = async (key: string, name: string) => {
+    if (!window.confirm(`¿Enviar ahora a ${name} un recordatorio de su lista de despensa?`)) return;
+    setFamRemind((m) => ({ ...m, [key]: "sending" }));
+    try {
+      const res = await fetch(`/api/concierge/reservations/${encodeURIComponent(p.id)}/grocery-remind`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ family: key }),
+      });
+      if (res.status === 401) {
+        window.location.href = "/concierge/login";
+        return;
+      }
+      setFamRemind((m) => ({ ...m, [key]: res.ok ? "sent" : "error" }));
+    } catch {
+      setFamRemind((m) => ({ ...m, [key]: "error" }));
+    }
+  };
+  const copyFamilyLink = async (key: string, link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setFamCopied(key);
+      setTimeout(() => setFamCopied(""), 2000);
+    } catch {
+      window.prompt("Copia el enlace:", link);
+    }
+  };
+
   const gr = p.grocery;
+  const familyStatus = gr.families.length > 0 && (
+    <div className="mt-2 w-full border-l-2 border-bt-gold/60 pl-3">
+      <p className="m-0 text-[11px] font-semibold uppercase tracking-[0.14em] text-bt-charcoal-light">Otras familias del grupo · se cobra al huésped principal</p>
+      {gr.families.map((f) => (
+        <div key={f.key} className="mt-1.5 flex flex-col items-start gap-1">
+          <span className="text-[13.5px] font-semibold text-bt-navy">
+            {f.name}
+            {f.contact && <span className="font-normal text-bt-charcoal-light"> · {f.contact}</span>}
+          </span>
+          {f.received ? (
+            <span className="rounded-full bg-[#DDEEDF] px-2.5 py-1 text-[12px] font-semibold text-[#1F6B3A]">{f.received} · {f.items} artículo{f.items === 1 ? "" : "s"}</span>
+          ) : (
+            <>
+              <span className={`rounded-full px-2.5 py-1 text-[12px] font-semibold ${gr.overdue ? "bg-[#F6E0CF] text-[#8A4B12]" : "bg-bt-sand text-[#4A4E55]"}`}>
+                {gr.overdue ? `Lista vencida · era el ${gr.deadline}` : `Lista pendiente · fecha límite ${gr.deadline}`}
+              </span>
+              <span className="text-[12px] text-bt-charcoal-light">{f.reminders}</span>
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" onClick={() => copyFamilyLink(f.key, f.link)} className="text-[12.5px] font-semibold text-bt-navy underline underline-offset-4">
+                  {famCopied === f.key ? "Enlace copiado ✓" : "Copiar su enlace"}
+                </button>
+                {f.canRemind && (
+                  <button
+                    type="button"
+                    onClick={() => sendFamilyReminder(f.key, f.name)}
+                    disabled={famRemind[f.key] === "sending" || famRemind[f.key] === "sent" || p.demo}
+                    className="min-h-[32px] border border-bt-navy px-3 text-[12px] font-semibold text-bt-navy disabled:opacity-60"
+                  >
+                    {famRemind[f.key] === "sending" ? "Enviando…" : famRemind[f.key] === "sent" ? "Recordatorio enviado ✓" : famRemind[f.key] === "error" ? "No se pudo enviar · reintentar" : "Recordar su lista"}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+  const anyGroceryList = !!gr.received || gr.families.some((f) => f.received);
   const groceryStatus = (
     <div className="mt-1.5 flex flex-col items-start gap-1.5">
+      {gr.families.length > 0 && <span className="text-[13.5px] font-semibold text-bt-navy">{p.guest} · huésped principal</span>}
       {gr.received ? (
         <>
           <span className="rounded-full bg-[#DDEEDF] px-2.5 py-1 text-[12px] font-semibold text-[#1F6B3A]">{gr.received}</span>
           {gr.lateFee && <span className="text-[12px] font-semibold text-[#8A4B12]">{gr.lateFee}</span>}
-          <Link
-            href={`/concierge/${encodeURIComponent(p.id)}/despensa`}
-            className="text-[13px] font-semibold text-bt-navy underline underline-offset-4"
-          >
-            Ver lista ({gr.items} artículo{gr.items === 1 ? "" : "s"}) →
-          </Link>
         </>
       ) : (
         <>
@@ -268,6 +334,15 @@ export default function ReservationPanel(p: Props) {
             </button>
           )}
         </>
+      )}
+      {familyStatus}
+      {anyGroceryList && (
+        <Link
+          href={`/concierge/${encodeURIComponent(p.id)}/despensa`}
+          className="text-[13px] font-semibold text-bt-navy underline underline-offset-4"
+        >
+          {gr.families.length ? "Ver e imprimir las listas" : `Ver lista (${gr.items} artículo${gr.items === 1 ? "" : "s"})`} →
+        </Link>
       )}
     </div>
   );
@@ -403,6 +478,16 @@ export default function ReservationPanel(p: Props) {
             <span key={c} className="break-all text-[14px]">{c}</span>
           ))}
           {p.arrival && <span className="text-[13px] text-bt-charcoal-light">{p.arrival}</span>}
+          {p.contact.some((c) => /@/.test(c)) && (
+            <a
+              href={`https://mail.google.com/mail/u/0/#search/${encodeURIComponent(p.contact.filter((c) => /@/.test(c)).join(" OR "))}`}
+              target="_blank"
+              rel="noopener"
+              className="text-[13px] font-semibold text-bt-navy underline underline-offset-4"
+            >
+              Ver conversación en Gmail ↗
+            </a>
+          )}
         </div>
         <div className="flex flex-col items-start gap-2 border border-bt-sand bg-white px-5 py-4">
           <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text">Guía de llegada</span>
@@ -507,7 +592,7 @@ export default function ReservationPanel(p: Props) {
           <span>Servicio</span><span>Fecha y hora</span><span>Estado</span><span>Costo (MXN)</span><span>Notas</span><span>Cobrar</span>
         </div>
 
-        {!hasGroceryRow && gr.received && (
+        {!hasGroceryRow && anyGroceryList && (
           <div className="flex flex-col gap-1 border-b border-bt-sand px-4 py-4 sm:px-6">
             <span className="text-[14px] font-semibold text-bt-navy">Lista de despensa</span>
             <span className="text-[13px] text-bt-charcoal-light">El huésped envió una lista aunque no pidió la despensa en su guía.</span>

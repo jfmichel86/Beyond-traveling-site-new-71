@@ -41,6 +41,8 @@ export async function POST(req: Request, { params }: { params: { code: string } 
       <p><a href="https://www.beyondtravelingmx.com/concierge/${encodeURIComponent(r.id)}">Abrir la renta en el panel</a></p></div>`,
     text: `${guest} aceptó la política de cancelación (firmó: ${name}) y va a pagar el depósito de MXN ${total}:\n${lines.join("\n")}`,
     bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+    thread: "internal",
+    guestEmail: r.email || r.answers?.main?.email || "",
   }).catch((err) => console.error(err));
   return NextResponse.json({ ok: true });
 }

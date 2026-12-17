@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import ArrivalForm, { MexicanReserveBand, type MenuOptions, type Option } from "./ArrivalForm";
 import { DEMO_RESERVATION, isPartnerBooking, needsSetup, LOCKED_STATUSES, type Reservation, type StaySetup } from "@/lib/arrival";
 import { conciergeReady, getReservation } from "@/lib/concierge";
+import { familyView } from "@/lib/groceryList";
 import { propertyPhoto } from "@/lib/propertyPhoto";
 import { MENU_ES, villaDiningCategories } from "@/lib/villaDiningMenu";
 import { discoverCategories } from "@/lib/discoverPuntaMita";
@@ -146,8 +147,10 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
   // Demo preview of locked services: /arrival/demo?sample=large&locked=1
   if (params.code === "demo" && searchParams?.locked === "1")
     locked.push({ key: "arr-a1", confirmed: true }, { key: "dep-d2", confirmed: false }, { key: "cart-g1", confirmed: true }, { key: "cel-c1", confirmed: true }, { key: "act-t0", confirmed: false }, { key: "act-r1", confirmed: true });
-  const { services: _omit, ...guestView } = reservation as Reservation & { services?: unknown };
+  const { services: _omit, groceryFamilies: fams, ...guestView } = reservation as Reservation & { services?: unknown };
   void _omit;
+  // Other families sending their own grocery list: names, contact and link only (never their list)
+  const families = (fams || []).map((f) => familyView(f, reservation!.villa, reservation!.checkIn));
 
   if (needsSetup(reservation))
     return (
@@ -174,6 +177,7 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
         partner={isPartnerBooking(reservation.id) || !!preview}
         photo={await propertyPhoto(reservation.villa)}
         locked={locked}
+        families={families}
       />
     </div>
   );

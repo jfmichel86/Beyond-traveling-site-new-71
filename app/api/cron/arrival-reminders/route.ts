@@ -4,7 +4,7 @@
 // Vercel calls it with "Authorization: Bearer <CRON_SECRET>".
 import { NextResponse } from "next/server";
 import { conciergeReady, listReservations } from "@/lib/concierge";
-import { dueReminder, sendReminder, groceryReminderDue, sendGroceryReminder, pendingReminderDue, sendPendingReminder } from "@/lib/arrivalReminders";
+import { dueReminder, sendReminder, groceryReminderDue, sendGroceryReminder, pendingReminderDue, sendPendingReminder, familyRemindersDue, sendFamilyGroceryEmail } from "@/lib/arrivalReminders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -54,6 +54,19 @@ export async function GET(req: Request) {
     } catch (err) {
       console.error(err);
       failed.push(`${r.id} (grocery)`);
+    }
+  }
+  // Other families of the group whose grocery list is still missing
+  for (const r of list) {
+    if (sent.length + failed.length >= 70) break;
+    for (const f of familyRemindersDue(r)) {
+      try {
+        await sendFamilyGroceryEmail(r, f, true, "automático");
+        sent.push(`${r.id} (grocery ${f.name})`);
+      } catch (err) {
+        console.error(err);
+        failed.push(`${r.id} (grocery ${f.name})`);
+      }
     }
   }
   return NextResponse.json({ ok: true, sent, failed });
