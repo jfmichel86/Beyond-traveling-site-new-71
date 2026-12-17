@@ -26,7 +26,7 @@ export async function PATCH(req: Request, { params }: { params: { id: string } }
     if (!r) return NextResponse.json({ ok: false }, { status: 404 });
     const list = servicesOf(r); // saved services, or built from the guide if the rental was never opened
     if (!list.some((s) => s.key === key)) return NextResponse.json({ ok: false, error: "not-found" }, { status: 404 });
-    const services = list.map((s) => (s.key === key ? { ...s, ...(status ? { status } : {}), ...(notes !== undefined ? { notes } : {}) } : s));
+    const services = list.map((s) => (s.key === key ? { ...s, ...(status ? { status, guestChangedAt: undefined, guestChangeKind: undefined } : {}), ...(notes !== undefined ? { notes } : {}) } : s));
     await saveConciergeData(r.id, { services, generalNotes: r.generalNotes, addVat: r.addVat });
     return NextResponse.json({ ok: true });
   } catch (err) {

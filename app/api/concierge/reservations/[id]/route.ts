@@ -39,6 +39,7 @@ function clean(list: unknown): ConciergeService[] | null {
       notes: str(x.notes, 1000),
       charge: x.charge !== false,
       ...(x.guestRemoved ? { guestRemoved: true } : {}),
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(str(x.guestChangedAt, 10)) ? { guestChangedAt: str(x.guestChangedAt, 10), guestChangeKind: x.guestChangeKind === "added" ? ("added" as const) : ("changed" as const) } : {}),
       ...(cartOf(x.cart) ? { cart: cartOf(x.cart)! } : {}),
       ...(typeof x.nameEn === "string" ? { nameEn: str(x.nameEn, 200), detailEn: str(x.detailEn, 600), whenEn: str(x.whenEn, 200) } : {}),
     });

@@ -1,9 +1,10 @@
 // Daily (vercel.json → crons): reminds guests who haven't sent their arrival guide,
+// guests who sent it but left the menu or activities for later,
 // and guests who asked for groceries but haven't sent their grocery list.
 // Vercel calls it with "Authorization: Bearer <CRON_SECRET>".
 import { NextResponse } from "next/server";
 import { conciergeReady, listReservations } from "@/lib/concierge";
-import { dueReminder, sendReminder, groceryReminderDue, sendGroceryReminder } from "@/lib/arrivalReminders";
+import { dueReminder, sendReminder, groceryReminderDue, sendGroceryReminder, pendingReminderDue, sendPendingReminder } from "@/lib/arrivalReminders";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -27,6 +28,20 @@ export async function GET(req: Request) {
       failed.push(r.id);
     }
     if (sent.length + failed.length >= 40) break;
+  }
+
+  // Guides sent with the menu or activities left for later
+  for (const r of list) {
+    if (sent.length + failed.length >= 50) break;
+    const tag = pendingReminderDue(r);
+    if (!tag) continue;
+    try {
+      await sendPendingReminder(r, tag, "automático");
+      sent.push(`${r.id} (${tag})`);
+    } catch (err) {
+      console.error(err);
+      failed.push(`${r.id} (${tag})`);
+    }
   }
 
   // Grocery lists still missing (daily, from 10 days before arrival)

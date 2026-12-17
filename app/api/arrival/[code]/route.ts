@@ -4,7 +4,7 @@ import { needsSetup } from "@/lib/arrival";
 import { NextResponse } from "next/server";
 import { getReservation, isValidCode, saveAnswers, conciergeReady, notifyArrival, arrivalLink } from "@/lib/concierge";
 import { summarize, itinerary, type ArrivalAnswers } from "@/lib/arrival";
-import { renderArrivalEmail, arrivalSubject } from "@/lib/arrivalEmail";
+import { renderArrivalEmail, arrivalSubject, guideChanges } from "@/lib/arrivalEmail";
 import { mergeServices, servicesFromAnswers } from "@/lib/conciergeServices";
 
 export const dynamic = "force-dynamic";
@@ -37,20 +37,24 @@ export async function POST(req: Request, { params }: { params: { code: string } 
     if (!reservation) return NextResponse.json({ ok: false, error: "not-found" }, { status: 404 });
     if (needsSetup(reservation)) return NextResponse.json({ ok: false, error: "not-ready" }, { status: 409 });
     const summary = summarize(reservation, answers);
-    // One row per requested service for the concierge panel (keeps work already done)
-    const services = mergeServices(reservation.services || [], servicesFromAnswers(reservation, answers));
+    // Sent before? Then this is a change: compare with what the concierge already had
+    const resent = !!(reservation.submittedAt && reservation.answers);
+    const changes = resent ? guideChanges(itinerary(reservation, reservation.answers!, "en"), itinerary(reservation, answers, "en")) : null;
+    // One row per requested service for the concierge panel (keeps work already done; marks what the guest changed)
+    const services = mergeServices(reservation.services || [], servicesFromAnswers(reservation, answers), { markChanges: resent });
     await saveAnswers(reservation.id, answers, summary, services);
     // Email the concierge and the guest (never blocks the guest's confirmation)
     const guestSummary = lang === "es" ? summarize(reservation, answers, "es") : summary;
     const bookingId = reservation.id.startsWith("booking-") ? reservation.id.slice("booking-".length) : "";
     const conciergeHtml = renderArrivalEmail(itinerary(reservation, answers, "en"), {
-      audience: "concierge", link: arrivalLink(reservation, "en"), guestName: reservation.guestName, bookingId,
+      audience: "concierge", link: arrivalLink(reservation, "en"), guestName: reservation.guestName, bookingId, changes,
     });
     const guestHtml = renderArrivalEmail(itinerary(reservation, answers, lang), {
       audience: "guest", link: arrivalLink(reservation, lang), guestName: answers.main.name || reservation.guestName,
     });
     const name = answers.main.name.trim() || reservation.guestName;
-    const conciergeSubject = arrivalSubject("en", name, reservation.villa, reservation.checkIn, reservation.checkOut);
+    const conciergeSubject =
+      (changes ? (changes.length ? "CHANGES · " : "Re-sent, no changes · ") : "") + arrivalSubject("en", name, reservation.villa, reservation.checkIn, reservation.checkOut);
     const guestSubject = arrivalSubject(lang, name, reservation.villa, reservation.checkIn, reservation.checkOut);
     await notifyArrival(reservation, { summary, guestSummary, conciergeHtml, guestHtml, conciergeSubject, guestSubject }, lang).catch(() => undefined);
     return NextResponse.json({ ok: true });
