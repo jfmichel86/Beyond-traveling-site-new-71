@@ -81,3 +81,51 @@ export function cleanGroceryList(raw: unknown): GroceryList | null {
   };
   return list.items.length || list.requests ? list : null;
 }
+
+// ─── Other families in the group ─────────────────────────────────────────────
+// When two or more families share the villa, the main guest can hand off a grocery
+// list to someone in the other family from their arrival guide. That person gets
+// their own link (a code that only opens the grocery page, never the guide), and
+// their list is saved apart, under their name. Everything goes on the main guest's bill.
+
+/** At most this many other families per booking. */
+export const MAX_GROCERY_FAMILIES = 4;
+
+/** As saved on the reservation (Sanity: groceryFamilies[]). */
+export type GroceryFamily = {
+  _key: string;
+  code: string; // their own grocery-page code
+  name: string; // the person who sends the list
+  email: string;
+  phone: string;
+  lang: "en" | "es";
+  addedAt: string; // ISO
+  listJson?: string | null;
+  sentAt?: string | null;
+  firstAt?: string | null;
+  times?: number;
+};
+
+/** The family's list, when they sent one. */
+export function familyList(f: GroceryFamily): SavedGroceryList | null {
+  if (!f.listJson || !f.sentAt) return null;
+  try {
+    const list = JSON.parse(f.listJson) as GroceryList;
+    return { list, sentAt: f.sentAt, firstAt: f.firstAt || f.sentAt, times: f.times || 1 };
+  } catch {
+    return null;
+  }
+}
+
+/** The grocery page for this family (path only, or a full URL with `site`). */
+export function familyGroceryLink(f: { code: string; name: string; lang: "en" | "es" }, villa: string, arrival: string, site = ""): string {
+  const q = new URLSearchParams({ code: f.code, name: f.name, villa, arrival });
+  return `${site}${f.lang === "es" ? "/es" : ""}/groceries?${q.toString()}`;
+}
+
+/** What the main guest's guide sees about each family (no list contents). */
+export type GroceryFamilyView = { key: string; name: string; email: string; phone: string; lang: "en" | "es"; link: string; sent: boolean };
+
+export function familyView(f: GroceryFamily, villa: string, arrival: string): GroceryFamilyView {
+  return { key: f._key, name: f.name, email: f.email, phone: f.phone, lang: f.lang, link: familyGroceryLink(f, villa, arrival), sent: !!f.sentAt };
+}

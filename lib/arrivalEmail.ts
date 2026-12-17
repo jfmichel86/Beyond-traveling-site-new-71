@@ -460,6 +460,57 @@ export function renderGroceryReminderEmail(o: {
 }
 
 
+/** To someone in another family of the group: the main guest asked us to let them send their own grocery list.
+ *  Also the reminder when it hasn't arrived (reminder: true). Everything goes on the main guest's bill. */
+export function renderGroceryInviteEmail(o: {
+  lang: "en" | "es";
+  name: string; // who gets it
+  mainGuest: string; // who added them
+  villa: string;
+  dates: string;
+  deadline: string;
+  late: boolean;
+  reminder: boolean;
+  link: string;
+}): { html: string; text: string } {
+  const es = o.lang === "es";
+  const t = (en: string, esText: string) => (es ? esText : en);
+  const first = (o.name || "").trim().split(/\s+/)[0] || "";
+  const main = (o.mainGuest || "").trim();
+  const intro = o.reminder
+    ? o.late
+      ? t(
+          `We haven't received your family's grocery list for ${o.villa} yet. Please send it as soon as you can so we have time to shop for everything.`,
+          `Todavía no recibimos la lista de despensa de tu familia para ${o.villa}. Mándala lo antes posible para tener tiempo de comprar todo.`
+        )
+      : t(
+          `Just a reminder: we still need your family's grocery list for ${o.villa}.`,
+          `Te recordamos que todavía necesitamos la lista de despensa de tu familia para ${o.villa}.`
+        )
+    : t(
+        `${main} asked us to let you choose your family's groceries for your stay at ${o.villa}. We shop and stock the villa before you arrive.`,
+        `${main} nos pidió que tú elijas la despensa de tu familia para su estancia en ${o.villa}. Hacemos las compras y llenamos la despensa antes de que lleguen.`
+      );
+  const how = t(
+    `Pick what you'd like and send your list${o.late ? "" : ` by ${o.deadline}`}. It's added to the group's account with ${main}, so there's nothing to pay now.`,
+    `Elige lo que quieras y manda tu lista${o.late ? "" : ` a más tardar el ${o.deadline}`}. Se suma a la cuenta del grupo con ${main}, así que no tienes que pagar nada ahora.`
+  );
+  const buttonText = t("Choose our groceries", "Elegir nuestra despensa");
+  const html = letter({
+    lang: o.lang,
+    preheader: o.late ? `${o.villa} · ${o.dates}` : t(`Send it by ${o.deadline}`, `Envíala a más tardar el ${o.deadline}`),
+    body:
+      head(t(`Hi ${first},`, `Hola ${first}:`)) +
+      para(esc(intro)) +
+      para(esc(how)) +
+      card(o.villa, esc(o.dates), o.late ? [] : [[t("Send it by", "Envíala antes del"), esc(o.deadline)]]) +
+      htmlButton(o.link, buttonText) +
+      para(esc(t("Any questions? Just reply to this email.", "¿Tienes alguna duda? Solo responde a este correo."))),
+  });
+  const text = `${t(`Hi ${first},`, `Hola ${first}:`)}\n\n${intro}\n\n${how}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
+  return { html, text };
+}
+
 // ─── Daily summary of the guests' changes (for the concierge) ──────────────────
 
 export type DigestEntry = { guest: string; villa: string; dates: string; bookingId: string; panelLink: string; changes: GuideChange[] };

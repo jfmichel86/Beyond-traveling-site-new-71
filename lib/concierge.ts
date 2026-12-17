@@ -11,7 +11,7 @@ import { SANITY_PROJECT_ID } from "@/lib/sanity";
 import type { ArrivalAnswers, Reservation, StaySetup } from "@/lib/arrival";
 import { normalizeAnswers, villaKey } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
-import type { GroceryList, SavedGroceryList } from "@/lib/groceryList";
+import type { GroceryFamily, GroceryList, SavedGroceryList } from "@/lib/groceryList";
 import type { CartFleetData } from "@/lib/golfCarts";
 
 const DATASET = process.env.SANITY_CONCIERGE_DATASET || "concierge";
@@ -56,7 +56,7 @@ const parse = <T,>(json?: string | null): T | null => {
 const RESERVATION_FIELDS = `"id": _id, code, guestName, email, phone, villa,
   "propertyType": coalesce(propertyType, "villa"), checkIn, checkOut, adults, children,
   answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language, notifiedAnswersJson, depositLinks, depositTermsAt, depositTermsName,
-  "services": coalesce(services, []), setup`;
+  "services": coalesce(services, []), setup, "groceryFamilies": coalesce(groceryFamilies, [])`;
 
 type RawReservation = Omit<Reservation, "answers" | "draft"> & {
   answersJson?: string | null;
@@ -87,6 +87,39 @@ export async function getReservation(code: string) {
     { code }
   );
   return raw ? toReservation(raw) : null;
+}
+
+/** The reservation whose other-family grocery link has this code, and that family. */
+export async function getReservationByGroceryCode(code: string) {
+  if (!conciergeReady() || !isValidCode(code)) return null;
+  const raw = await query<RawReservation | null>(
+    `*[_type == "reservation" && $code in groceryFamilies[].code && !(_id in path("drafts.**"))][0]{ ${RESERVATION_FIELDS} }`,
+    { code }
+  );
+  if (!raw) return null;
+  const r = toReservation(raw);
+  const family = (r.groceryFamilies || []).find((f) => f.code === code);
+  return family ? { reservation: r, family } : null;
+}
+
+/** The main guest added another family who will send their own grocery list. */
+export async function addGroceryFamily(id: string, family: GroceryFamily) {
+  await mutate([{ patch: { id, setIfMissing: { groceryFamilies: [] }, insert: { after: "groceryFamilies[-1]", items: [family] } } }]);
+}
+
+/** Removes a family (only while they haven't sent a list). */
+export async function removeGroceryFamily(id: string, key: string) {
+  await mutate([{ patch: { id, unset: [`groceryFamilies[_key=="${key}"]`] } }]);
+}
+
+/** The other family sent (or re-sent) their grocery list. */
+export async function saveFamilyGroceryList(id: string, key: string, list: GroceryList) {
+  const now = new Date().toISOString();
+  const f = `groceryFamilies[_key=="${key}"]`;
+  await mutate([
+    { patch: { id, setIfMissing: { [`${f}.firstAt`]: now, [`${f}.times`]: 0 } } },
+    { patch: { id, set: { [`${f}.listJson`]: JSON.stringify(list), [`${f}.sentAt`]: now }, inc: { [`${f}.times`]: 1 } } },
+  ]);
 }
 
 /** Save the guest's answers on their reservation, and refresh the concierge's service list. */
@@ -229,7 +262,7 @@ export async function resetGuide(id: string, by: string) {
         unset: [
           "answersJson", "summary", "submittedAt", "notifiedAnswersJson",
           "draftJson", "draftStep", "draftUpdatedAt", "draftLang",
-          "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes",
+          "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes", "groceryFamilies",
           "reminders",
         ],
       },
@@ -324,6 +357,7 @@ export async function notifyArrival(
       body: JSON.stringify({
         secret,
         bookingId: r.id.startsWith("booking-") ? r.id.slice("booking-".length) : "",
+        thread: true, // concierge copy as an internal note + guest copy, both in the guest's conversation
         guestName: r.guestName,
         email: r.email || "",
         villa: r.villa,
@@ -350,7 +384,16 @@ export async function notifyArrival(
 }
 
 /** Send a ready-made email (e.g. a reminder) through the Concierge Master Sheet's web app. */
-export async function sendViaSheet(m: { email: string; subject: string; html: string; text: string; bookingId?: string }) {
+/**
+ * Sends an email from concierge@ through the Concierge Master Sheet's web app.
+ * thread "guest": to the guest, inside their conversation (the thread of their Welcome email).
+ * thread "internal": a notice for the concierge, inside that guest's conversation, only to concierge@
+ * (guestEmail helps find it). Without thread: an email in its own thread (daily summary, carts, other people).
+ */
+export async function sendViaSheet(m: {
+  email: string; subject: string; html: string; text: string; bookingId?: string;
+  thread?: "guest" | "internal"; guestEmail?: string; replyTo?: string;
+}) {
   const url = process.env.ARRIVAL_NOTIFY_URL;
   const secret = process.env.ARRIVAL_NOTIFY_SECRET;
   if (!url || !secret) throw new Error("Email is not set up (ARRIVAL_NOTIFY_URL / ARRIVAL_NOTIFY_SECRET).");

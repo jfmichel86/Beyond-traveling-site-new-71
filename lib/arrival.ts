@@ -1,4 +1,5 @@
 import { MENU_ES } from "@/lib/villaDiningMenu";
+import type { GroceryFamily } from "@/lib/groceryList";
 // ─────────────────────────────────────────────────────────────
 // Arrival form — shared types, prices and rules.
 // Every price the guest sees lives here, so the form, the website and the
@@ -244,6 +245,8 @@ export type Reservation = {
   depositLinks?: string | null;
   depositTermsAt?: string | null;
   depositTermsName?: string | null;
+  /** Other families in the group who send their own grocery list (billed to the main guest). */
+  groceryFamilies?: GroceryFamily[];
 };
 
 export const DIET_TAGS = [
