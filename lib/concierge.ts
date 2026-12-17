@@ -55,11 +55,12 @@ const parse = <T,>(json?: string | null): T | null => {
 
 const RESERVATION_FIELDS = `"id": _id, code, guestName, email, phone, villa,
   "propertyType": coalesce(propertyType, "villa"), checkIn, checkOut, adults, children,
-  answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language,
+  answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language, notifiedAnswersJson, depositLinks, depositTermsAt, depositTermsName,
   "services": coalesce(services, []), setup`;
 
 type RawReservation = Omit<Reservation, "answers" | "draft"> & {
   answersJson?: string | null;
+  notifiedAnswersJson?: string | null;
   draftJson?: string | null;
   draftStep?: number | null;
   draftUpdatedAt?: string | null;
@@ -68,12 +69,13 @@ type RawReservation = Omit<Reservation, "answers" | "draft"> & {
 };
 
 function toReservation(raw: RawReservation): Reservation & { services: ConciergeService[] } {
-  const { answersJson, draftJson, draftStep, draftUpdatedAt, ...rest } = raw;
+  const { answersJson, notifiedAnswersJson, draftJson, draftStep, draftUpdatedAt, ...rest } = raw;
   const draftAnswers = normalizeAnswers(parse<ArrivalAnswers>(draftJson));
   return {
     ...rest,
     services: raw.services || [],
     answers: normalizeAnswers(parse<ArrivalAnswers>(answersJson)),
+    notifiedAnswers: normalizeAnswers(parse<ArrivalAnswers>(notifiedAnswersJson)),
     draft: draftAnswers ? { answers: draftAnswers, step: draftStep ?? 0, updatedAt: draftUpdatedAt || "" } : null,
   };
 }
@@ -88,7 +90,7 @@ export async function getReservation(code: string) {
 }
 
 /** Save the guest's answers on their reservation, and refresh the concierge's service list. */
-export async function saveAnswers(id: string, answers: ArrivalAnswers, summary: string, services?: ConciergeService[]) {
+export async function saveAnswers(id: string, answers: ArrivalAnswers, summary: string, services?: ConciergeService[], notified?: ArrivalAnswers | null) {
   await mutate([
     {
       patch: {
@@ -99,10 +101,21 @@ export async function saveAnswers(id: string, answers: ArrivalAnswers, summary: 
           submittedAt: new Date().toISOString(),
           status: "received",
           ...(services ? { services } : {}),
+          ...(notified ? { notifiedAnswersJson: JSON.stringify(notified) } : {}),
         },
       },
     },
   ]);
+}
+
+/** Deposits: save the services (with their deposit status) and reservation-level fields (links, acceptance). */
+export async function saveDeposits(id: string, services: ConciergeService[], extra: { depositLinks?: string; depositTermsAt?: string; depositTermsName?: string } = {}) {
+  await mutate([{ patch: { id, set: { services, ...extra } } }]);
+}
+
+/** The concierge received these answers (daily summary of changes sent). */
+export async function setNotified(id: string, answers: ArrivalAnswers) {
+  await mutate([{ patch: { id, set: { notifiedAnswersJson: JSON.stringify(answers) } } }]);
 }
 
 /** The guest's progress while filling in the guide (so it follows them to another device, and for reminders). */
@@ -214,7 +227,7 @@ export async function resetGuide(id: string, by: string) {
       patch: {
         id,
         unset: [
-          "answersJson", "summary", "submittedAt",
+          "answersJson", "summary", "submittedAt", "notifiedAnswersJson",
           "draftJson", "draftStep", "draftUpdatedAt", "draftLang",
           "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes",
           "reminders",

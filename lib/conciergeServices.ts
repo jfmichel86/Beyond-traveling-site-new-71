@@ -71,6 +71,12 @@ export type ConciergeService = {
   /** The guest changed (or newly asked for) this after sending the guide; cleared when the concierge changes its status. */
   guestChangedAt?: string; // YYYY-MM-DD
   guestChangeKind?: "changed" | "added";
+  /** Deposit to book it with the supplier (50%): asked → accepted by the guest (cancellation policy) → received. */
+  depositStatus?: "requested" | "accepted" | "paid";
+  depositAmount?: number; // MXN
+  depositRequestedAt?: string; // ISO
+  depositAcceptedAt?: string; // ISO
+  depositPaidAt?: string; // ISO
   /** Extra golf cart (one cart per service): size asked for and dates, for the "Carritos" tab. */
   cart?: { size: CartSize; from: string; to: string };
   // English versions, for the guest's statement (services from the guide only)
@@ -304,6 +310,16 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
  * Keeps the concierge's status, cost, notes and charge; refreshes the description.
  * A request the guest removed disappears if nobody worked on it, or stays marked.
  */
+// ─── Deposits ────────────────────────────────────────────────────────────────
+/** Share of the price the guest pays in advance to book a supplier's service. */
+export const DEPOSIT_PCT = 50;
+/** Services booked with a supplier and charged to the guest need a deposit (not groceries, access cards or breakfasts). */
+export const needsDeposit = (s: Pick<ConciergeService, "key" | "charge" | "cost" | "status" | "guestRemoved">) =>
+  !!s.charge && !s.guestRemoved && !isOff(s.status) && !/^(grocery|access-cards|breakfast-|chef-menu|late-checkout)/.test(s.key);
+export const depositOf = (s: Pick<ConciergeService, "cost" | "depositAmount">) =>
+  s.depositAmount ?? (s.cost ? Math.round((s.cost * DEPOSIT_PCT) / 100) : 0);
+export const DEPOSIT_LABEL: Record<string, string> = { requested: "Depósito pedido", accepted: "Aceptó · por pagar", paid: "Depósito recibido" };
+
 export function mergeServices(existing: ConciergeService[], fresh: Draft[], opts: { markChanges?: boolean } = {}): ConciergeService[] {
   const today = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10); // Punta Mita date
   const mark = !!opts.markChanges && existing.some((s) => s.source !== "manual");

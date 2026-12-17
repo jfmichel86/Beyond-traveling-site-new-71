@@ -238,6 +238,12 @@ export type Reservation = {
   language?: string | null;
   /** What the rental includes, chosen by the concierge (see setupOf). */
   setup?: Partial<StaySetup> | null;
+  /** The answers as the concierge last received them (first send, or the last daily summary of changes). */
+  notifiedAnswers?: ArrivalAnswers | null;
+  /** Payment link(s) for the deposit (pasted by the concierge, one per line), and the guest's acceptance of the cancellation policy. */
+  depositLinks?: string | null;
+  depositTermsAt?: string | null;
+  depositTermsName?: string | null;
 };
 
 export const DIET_TAGS = [
@@ -575,6 +581,55 @@ export function pendingItems(r: Reservation, a: ArrivalAnswers | null | undefine
   if (menuPending(r, a)) out.push("menu");
   if (a.activitiesLater) out.push("activities");
   return out;
+}
+
+// ─── Changes and cancellations (Dec 2026) ───────────────────────────────────
+// The guide can be changed until 5 days before arrival; after that, changes go
+// through the concierge. Services already requested or confirmed with a supplier
+// can't be changed from the guide. Free cancellation until 48 h before the service,
+// or 5 days before in high-demand weeks; after that the deposit is kept.
+
+export const GUIDE_CLOSE_DAYS = 5;
+export const guideCloseDate = (r: { checkIn: string }) => addDays(r.checkIn, -GUIDE_CLOSE_DAYS);
+/** Today in Punta Mita (YYYY-MM-DD). */
+export const mxToday = () => new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+export const guideClosed = (r: { checkIn: string; id?: string }, today = mxToday()) => !String(r.id || "").startsWith("demo") && r.id !== "demo" && today > guideCloseDate(r);
+
+/** Statuses that lock a service in the guide (the concierge already asked the supplier, or it's confirmed). */
+export const LOCKED_STATUSES = ["requested", "confirmed"];
+
+const iso = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+/** Easter Sunday (Gregorian), UTC date. */
+function easter(y: number): Date {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(y, month - 1, day));
+}
+const plus = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000);
+
+/** High-demand weeks of a year: Thanksgiving, Christmas & New Year, Holy Week & Easter. */
+export function highDemandRanges(y: number): { from: string; to: string; en: string; es: string }[] {
+  const nov1 = new Date(Date.UTC(y, 10, 1));
+  const thanksgiving = plus(nov1, ((4 - nov1.getUTCDay() + 7) % 7) + 21); // 4th Thursday of November
+  const e = easter(y);
+  return [
+    { from: `${y - 1}-12-20`, to: `${y}-01-06`, en: "Christmas & New Year", es: "Navidad y Año Nuevo" },
+    { from: iso(plus(e, -7)), to: iso(plus(e, 7)), en: "Holy Week & Easter", es: "Semana Santa y Pascua" },
+    { from: iso(plus(thanksgiving, -5)), to: iso(plus(thanksgiving, 3)), en: "Thanksgiving", es: "Thanksgiving" },
+    { from: `${y}-12-20`, to: `${y + 1}-01-06`, en: "Christmas & New Year", es: "Navidad y Año Nuevo" },
+  ];
+}
+/** The high-demand week a date falls in, or null. */
+export function highDemandOf(date: string) {
+  const y = Number(date.slice(0, 4));
+  return highDemandRanges(y).find((x) => date >= x.from && date <= x.to) || null;
+}
+/** Last day to cancel or change a service without losing the deposit. */
+export function freeCancelUntil(serviceDate: string): { date: string; highDemand: boolean } {
+  const hd = !!highDemandOf(serviceDate);
+  return { date: addDays(serviceDate, hd ? -5 : -2), highDemand: hd };
 }
 
 /** Plain-text summary for the concierge (Sanity) and the guest's review step. */
