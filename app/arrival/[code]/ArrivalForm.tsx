@@ -49,6 +49,8 @@ import {
   mealOffered,
   cartSeats,
   includedCartsText,
+  pendingItems,
+  pendingDeadline,
   type ActivityRequest,
   type ArrivalAnswers,
   type Celebration,
@@ -462,6 +464,19 @@ function DishGrid({
   );
 }
 
+/** Share a page with the rest of the group: the phone's share menu, or WhatsApp on a computer. */
+async function shareWithGroup(url: string, text: string) {
+  try {
+    if (typeof navigator !== "undefined" && navigator.share) {
+      await navigator.share({ text, url });
+      return;
+    }
+  } catch {
+    return; // closed the share menu
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(`${text} ${url}`)}`, "_blank", "noopener");
+}
+
 /** Day buttons for the meal planner, calendar style: every day visible, one open at a time. */
 function DayTabs({ days, active, onPick, status, es }: { days: string[]; active: number; onPick: (i: number) => void; status: (i: number) => "done" | "off" | ""; es: boolean }) {
   const loc = es ? "es-MX" : "en-US";
@@ -598,6 +613,13 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const ldIncluded = (["lunch", "dinner"] as const).filter((m) => mealIncluded(setup, m));
   const offerExtra = setup.kitchen !== "none" && setup.extraMeals && ldIncluded.length < 2;
   const extraPrice = setup.extraMealsMxn;
+  // Menu / activities left for later: deadline (or "as soon as possible" if it already passed)
+  const laterDeadline = pendingDeadline(r);
+  const todayLocal = (() => { const x = new Date(); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; })();
+  const laterBy = todayLocal > laterDeadline
+    ? (es ? "lo antes posible" : "as soon as you can")
+    : (es ? `a más tardar el ${fmtDate(laterDeadline, true)}` : `by ${fmtDate(laterDeadline, false)}`);
+  const siteBase = `https://www.beyondtravelingmx.com${es ? "/es" : ""}`;
 
   const [a, setA] = useState<ArrivalAnswers>(() => (r.answers ? { ...blankAnswers(r), ...r.answers } : blankAnswers(r)));
   const [stepError, setStepError] = useState("");
@@ -696,6 +718,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           setStep(saved.step || 0);
           setSent("");
         }
+      } else if (r.submittedAt && ["menu", "activities"].includes(new URLSearchParams(window.location.search).get("go") || "")) {
+        // From a reminder: open the menu (or activities) straight away
+        const toMenu = new URLSearchParams(window.location.search).get("go") === "menu";
+        if (toMenu) setA((x) => ({ ...x, menuLater: false })); // show the dishes to choose
+        setSent("");
+        setStep(toMenu ? 3 : 5);
       } else if (r.draft?.answers?.main && !r.submittedAt) {
         // Progress saved from another device
         const base = blankAnswers(r);
@@ -965,8 +993,11 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const diet = sec((tt) => /^Allergies/.test(tt)).flatMap((x) => x.items).filter((i) => clean(i).trim() && clean(i).trim() !== "—");
     const chefNotes = sec((tt) => /^For the chef/.test(tt)).flatMap((x) => x.items);
     const baby = sec((tt) => /^Baby items/.test(tt)).flatMap((x) => x.items);
+    const pend = pendingItems(r, a);
     const open: string[] = [
       ...[...arrLines, ...depLines].filter((x) => x.miss).map((x) => x.open || x.k),
+      ...(pend.includes("menu") ? [t(`Menu: choose the dishes ${laterBy}`, `Menú: elige los platillos ${laterBy}`)] : []),
+      ...(pend.includes("activities") ? [t(`Celebrations & activities: add them ${laterBy}`, `Celebraciones y actividades: agrégalas ${laterBy}`)] : []),
     ];
     const requests = a.activities.length + a.celebrations.length;
     const dishNames = (picks: DishPick[]) => picks.map((p) => { const o = optOf(p.dish); return o ? t(o.label, o.labelEs || o.label) : p.dish; }).join(", ");
@@ -1355,7 +1386,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           return t("Please add the day and approximate time you'll arrive at the villa and when you'll leave.", "Agrega el día y la hora aproximada en que llegarás a la villa y cuándo te irás.");
       }
     }
-    if (s === 3) {
+    if (s === 3 && !a.menuLater) {
       for (const m of a.meals) {
         if (cook && mealOffered(setup, a, "breakfast") && m.date !== r.checkIn && m.breakfast.on && (missingCounts(m.breakfast.savory, savorySections) || missingCounts(m.breakfast.sweet, sweetSections)))
           return t(
@@ -1664,6 +1695,31 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             ? t("This is the demo link, so nothing was saved. On a real reservation link, your concierge receives everything right away.", "Este es el enlace de prueba, así que no se guardó nada. En un enlace real, tu concierge recibe todo al instante.")
             : t("Your concierge has your details and will prepare your itinerary. You can come back to this link at any time to make changes.", "Tu concierge ya tiene tus datos y preparará tu itinerario. Puedes volver a este enlace cuando quieras para hacer cambios.")}
         </p>
+        {sent === "ok" && pendingItems(r, a).length > 0 && (() => {
+          const pend = pendingItems(r, a);
+          return (
+            <div className="arr-card arr-later">
+              <p className="arr-card-title">{t("Still to decide", "Pendiente")}</p>
+              <ul className="arr-later-list">
+                {pend.includes("menu") && <li>{t(`The menu: choose the dishes ${laterBy}`, `El menú: elige los platillos ${laterBy}`)}</li>}
+                {pend.includes("activities") && <li>{t(`Celebrations & activities: add them ${laterBy}`, `Celebraciones y actividades: agrégalas ${laterBy}`)}</li>}
+              </ul>
+              <p className="arr-hint">{t("We'll send you a reminder. When your group is ready, come back to this link.", "Te enviaremos un recordatorio. Cuando tu grupo esté listo, vuelve a este enlace.")}</p>
+              <div className="arr-later-actions">
+                {pend.includes("menu") && (
+                  <button type="button" className="arr-choice" onClick={() => { up((x) => ({ ...x, menuLater: false })); setSent(""); setStep(3); setTimeout(() => window.scrollTo({ top: 0 }), 50); }}>
+                    {t("Choose the menu now", "Elegir el menú ahora")}
+                  </button>
+                )}
+                {pend.includes("activities") && (
+                  <button type="button" className="arr-choice" onClick={() => { setSent(""); setStep(5); setTimeout(() => window.scrollTo({ top: 0 }), 50); }}>
+                    {t("Add activities now", "Agregar actividades ahora")}
+                  </button>
+                )}
+              </div>
+            </div>
+          )
+        })()}
         <button type="button" className="arr-primary" onClick={() => { setSent(""); setStep(STEPS.length - 1); }}>
           {t("Review or change my answers", "Revisar o cambiar mis respuestas")}
         </button>
@@ -1690,6 +1746,14 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           </button>
         </div>
         <div className="arr-bar"><div style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} /></div>
+        {r.submittedAt && r.id !== "demo" && (
+          <p className="arr-note">
+            {t(
+              "You already sent your guide. If you change anything, tap “Send my changes” at the end so your concierge receives them.",
+              "Ya enviaste tu guía. Si cambias algo, al final toca “Enviar mis cambios” para que tu concierge los reciba."
+            )}
+          </p>
+        )}
         {resetBox}
       </div>
 
@@ -2005,13 +2069,44 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             </div>
           )}
 
+          {cook && (mealIncluded(setup, "breakfast") || ldIncluded.length > 0 || offerExtra) && (
+            <div className="arr-card arr-later" id="arr-menu-later">
+              <p className="arr-card-title">{t("Still deciding the menu with your group?", "¿Todavía están decidiendo el menú con tu grupo?")}</p>
+              <p className="arr-p">
+                {t(
+                  `No problem. Choose the days and times of each meal below and finish your guide now. You can pick the dishes later, ${laterBy}, from this same link. We'll send you a reminder.`,
+                  `No hay problema. Elige abajo los días y horarios de cada comida y termina tu guía ahora. Pueden elegir los platillos después, ${laterBy}, desde este mismo enlace. Te enviaremos un recordatorio.`
+                )}
+              </p>
+              <label className="arr-toggle">
+                <input type="checkbox" checked={!!a.menuLater} onChange={(e) => up((x) => ({ ...x, menuLater: e.target.checked }))} />
+                <span>{t("We'll choose the dishes later", "Elegiremos los platillos después")}</span>
+              </label>
+              <div className="arr-later-actions">
+                <button
+                  type="button"
+                  className="arr-choice"
+                  onClick={() =>
+                    shareWithGroup(
+                      `${siteBase}/villa-dining-menu`,
+                      t(`We're choosing the menu for our stay at ${r.villa}. Take a look and tell me which dishes you'd like:`, `Estamos eligiendo el menú para nuestra estancia en ${r.villa}. Échale un ojo y dime qué platillos se te antojan:`)
+                    )
+                  }
+                >
+                  {t("Share the menu with my group", "Compartir el menú con mi grupo")}
+                </button>
+                <a className="arr-link" href={`${es ? "/es" : ""}/villa-dining-menu`} target="_blank" rel="noopener">{t("See the full menu ↗", "Ver el menú completo ↗")}</a>
+              </div>
+            </div>
+          )}
+
           {mealIncluded(setup, "breakfast") && (<>
           <h2 className="arr-h2" id="arr-breakfast">{t("Breakfast", "Desayuno")}</h2>
           {chef ? (
             <p className="arr-p">{t("Breakfast prepared by the chef is included (groceries are charged separately). Just choose the mornings and the time; the chef plans the menu.", "El desayuno preparado por el chef está incluido (la despensa se cobra aparte). Solo elige las mañanas y la hora; el chef planea el menú.")}</p>
           ) : (<>
           <p className="arr-p">{t("Breakfast preparation is included (groceries are charged separately). It always comes with fresh fruit, juice, coffee, granola and yogurt. For each morning, choose up to 2 savory and 2 sweet dishes.", "La preparación del desayuno está incluida (la despensa se cobra aparte). Siempre incluye fruta fresca, jugo, café, granola y yogurt. Para cada mañana, elige hasta 2 platillos salados y 2 dulces.")}</p>
-          <p className="arr-hint">{t("Tap a photo to choose a dish, or tap “i” to see what it is.", "Toca una foto para elegir un platillo, o toca la “i” para ver de qué se trata.")}</p>
+          {!a.menuLater && <p className="arr-hint">{t("Tap a photo to choose a dish, or tap “i” to see what it is.", "Toca una foto para elegir un platillo, o toca la “i” para ver de qué se trata.")}</p>}
           </>)}
           {breakfastIdx.length > 0 && (() => {
             const pos = Math.min(bDay, breakfastIdx.length - 1);
@@ -2028,7 +2123,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   es={es}
                   status={(k) => {
                     const b = a.meals[breakfastIdx[k]].breakfast;
-                    return !b.on ? "off" : chef || b.savory.length || b.sweet.length ? "done" : "";
+                    return !b.on ? "off" : chef || a.menuLater || b.savory.length || b.sweet.length ? "done" : "";
                   }}
                 />
                 <div className="arr-card">
@@ -2074,7 +2169,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   {m.breakfast.on && (
                     <div className="mt-3">
                       <Picker label={t("Time", "Hora")} value={m.breakfast.time} options={TIMES.slice(TIMES.findIndex((o) => o.value === BREAKFAST_EARLIEST), 22)} placeholder="9:00 am" onChange={(v) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, time: v } }))} />
-                      {cook && (<>
+                      {cook && a.menuLater && <p className="arr-hint">{t("Dishes: you'll choose them later.", "Platillos: los eligen después.")}</p>}
+                      {cook && !a.menuLater && (<>
                       <DishGrid key={`${m.date}-savory`} sections={savorySections} picks={m.breakfast.savory} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, savory: p } }))} />
                       <DishGrid key={`${m.date}-sweet`} sections={sweetSections} picks={m.breakfast.sweet} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, sweet: p } }))} />
                       </>)}
@@ -2138,7 +2234,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             const next = pos < extraIdx.length - 1 ? a.meals[extraIdx[pos + 1]] : null;
             return (
               <div className="mt-4">
-                {cook && <p className="arr-hint">{t("For each meal, choose up to 2 of each: starters & sides, salads, main dishes (children's dishes count as main dishes) and desserts.", "Para cada comida o cena, elige hasta 2 de cada uno: entradas y guarniciones, ensaladas, platos fuertes (los platillos para niños cuentan como platos fuertes) y postres.")}</p>}
+                {cook && !a.menuLater && <p className="arr-hint">{t("For each meal, choose up to 2 of each: starters & sides, salads, main dishes (children's dishes count as main dishes) and desserts.", "Para cada comida o cena, elige hasta 2 de cada uno: entradas y guarniciones, ensaladas, platos fuertes (los platillos para niños cuentan como platos fuertes) y postres.")}</p>}
                 <DayTabs
                   days={extraIdx.map((j) => a.meals[j].date)}
                   active={pos}
@@ -2146,7 +2242,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   es={es}
                   status={(k) => {
                     const mm = a.meals[extraIdx[k]];
-                    return (["lunch", "dinner"] as const).some((ml) => mealOffered(setup, a, ml) && mm[ml].on && (chef || mm[ml].dishes.length)) ? "done" : "";
+                    return (["lunch", "dinner"] as const).some((ml) => mealOffered(setup, a, ml) && mm[ml].on && (chef || a.menuLater || mm[ml].dishes.length)) ? "done" : "";
                   }}
                 />
                 <div className="arr-card">
@@ -2179,7 +2275,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       {m[meal].on && (
                         <div className="mt-2">
                           <Picker label={t("Time", "Hora")} value={m[meal].time} options={meal === "lunch" ? TIMES.slice(20, 40) : TIMES.slice(44, 64)} placeholder={meal === "lunch" ? "2:00 pm" : "7:30 pm"} onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], time: v } }))} />
-                          {cook && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
+                          {cook && a.menuLater && <p className="arr-hint">{t("Dishes: you'll choose them later.", "Platillos: los eligen después.")}</p>}
+                          {cook && !a.menuLater && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
                         </div>
                       )}
                     </div>
@@ -2300,6 +2397,35 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       {step === 5 && (
         <section>
           <h1 className="arr-h1">{t("Celebrations & activities", "Celebraciones y actividades")}</h1>
+
+          <div className="arr-card arr-later">
+            <p className="arr-card-title">{t("Still talking it over with your group?", "¿Todavía lo están platicando con tu grupo?")}</p>
+            <p className="arr-p">
+              {t(
+                `You can send your guide now and add celebrations and activities later, ${laterBy}, from this same link. We'll send you a reminder.`,
+                `Puedes enviar tu guía ahora y agregar celebraciones y actividades después, ${laterBy}, desde este mismo enlace. Te enviaremos un recordatorio.`
+              )}
+            </p>
+            <label className="arr-toggle">
+              <input type="checkbox" checked={!!a.activitiesLater} onChange={(e) => up((x) => ({ ...x, activitiesLater: e.target.checked }))} />
+              <span>{t("We'll choose them later", "Las elegiremos después")}</span>
+            </label>
+            <div className="arr-later-actions">
+              <button
+                type="button"
+                className="arr-choice"
+                onClick={() =>
+                  shareWithGroup(
+                    `${siteBase}/discover-punta-mita`,
+                    t(`Ideas for our stay at ${r.villa}. Tell me what you'd like to do:`, `Ideas para nuestra estancia en ${r.villa}. Dime qué te gustaría hacer:`)
+                  )
+                }
+              >
+                {t("Share ideas with my group", "Compartir ideas con mi grupo")}
+              </button>
+              <a className="arr-link" href={`${es ? "/es" : ""}/discover-punta-mita`} target="_blank" rel="noopener">{t("See all experiences ↗", "Ver todas las experiencias ↗")}</a>
+            </div>
+          </div>
 
           <h2 className="arr-h2">{t("Celebrating something?", "¿Celebran algo?")}</h2>
           <p className="arr-p">{t("Birthday, anniversary, honeymoon… tell us and we'll help make it special.", "Cumpleaños, aniversario, luna de miel… cuéntanos y te ayudamos a hacerlo especial.")}</p>
@@ -2632,7 +2758,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           </label>
           {error && <p className="arr-warn mt-3" role="alert">{error}</p>}
           <button type="button" className="arr-primary" disabled={sending} onClick={submit}>
-            {sending ? t("Sending…", "Enviando…") : t("Confirm & send to my concierge", "Confirmar y enviar a mi concierge")}
+            {sending ? t("Sending…", "Enviando…") : r.submittedAt && r.id !== "demo" ? t("Send my changes to my concierge", "Enviar mis cambios a mi concierge") : t("Confirm & send to my concierge", "Confirmar y enviar a mi concierge")}
           </button>
             </>
           )}
