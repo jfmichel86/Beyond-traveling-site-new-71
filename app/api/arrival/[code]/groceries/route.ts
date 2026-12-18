@@ -7,6 +7,7 @@ import { cleanGroceryList, groceryTextEs } from "@/lib/groceryList";
 import { GROCERY_EMAIL } from "@/lib/groceries";
 import { renderGroceryReceivedEmail, grocerySubject } from "@/lib/arrivalEmail";
 import { fmtDate } from "@/lib/arrival";
+import { getSession } from "@/lib/conciergeAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +44,9 @@ export async function POST(req: Request, { params }: { params: { code: string } 
       await saveGroceryList(r.id, list);
     }
 
-    // Heads-up to the concierge (doesn't block the guest if email fails)
-    try {
+    // Heads-up to the concierge (doesn't block the guest if email fails).
+    // Not when the concierge sent the list themselves (signed in to the panel).
+    if (!getSession()) try {
       const mainName = r.answers?.main?.name || r.guestName;
       const guest = family ? `${family.name} (otra familia del grupo de ${mainName})` : mainName;
       const { html, text } = renderGroceryReceivedEmail({

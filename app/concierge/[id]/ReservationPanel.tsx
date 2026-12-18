@@ -42,6 +42,8 @@ type Props = {
   reminders: { at: string; by: string }[];
   canRemind: boolean;
   summary: string;
+  /** Concierge mode: the guide opened for the concierge to change it on the guest's behalf; last change by the concierge. */
+  guideEdit: { link: string; last: string };
   /** The guest's grocery list: received (label) or pending (deadline, reminders). */
   grocery: {
     received: string;
@@ -496,6 +498,17 @@ export default function ReservationPanel(p: Props) {
           {p.reminders.length > 0 && (
             <span className="text-[12px] text-bt-charcoal-light">Último: {p.reminders[p.reminders.length - 1].at} ({p.reminders[p.reminders.length - 1].by})</span>
           )}
+          {!p.archived && (
+            <a
+              href={p.guideEdit.link}
+              target="_blank"
+              rel="noopener"
+              className="text-[13px] font-semibold text-bt-navy underline underline-offset-4"
+            >
+              Editar la guía como concierge ↗
+            </a>
+          )}
+          {p.guideEdit.last && <span className="text-[12px] text-bt-charcoal-light">Cambiada por el concierge: {p.guideEdit.last}</span>}
           {p.canRemind && (
             <button
               type="button"

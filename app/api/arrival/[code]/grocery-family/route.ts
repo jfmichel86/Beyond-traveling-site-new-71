@@ -8,6 +8,7 @@ import { addGroceryFamily, conciergeReady, getReservation, isValidCode, removeGr
 import { guideClosed } from "@/lib/arrival";
 import { MAX_GROCERY_FAMILIES, familyView, type GroceryFamily } from "@/lib/groceryList";
 import { sendFamilyGroceryEmail } from "@/lib/arrivalReminders";
+import { getSession } from "@/lib/conciergeAuth";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,9 @@ export async function POST(req: Request, { params }: { params: { code: string } 
   const email = str(body.email, 120);
   const phone = str(body.phone, 40);
   const lang = body.lang === "es" ? "es" : "en";
+  // The guest's guide always emails the link; the concierge (concierge mode) only when they tick the box
+  const notify = body.notify !== false;
+  const staff = !!getSession();
   if (!name) return NextResponse.json({ ok: false, error: "name" }, { status: 400 });
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ ok: false, error: "email" }, { status: 400 });
 
@@ -53,12 +57,12 @@ export async function POST(req: Request, { params }: { params: { code: string } 
   if (!isValidCode(params.code) || !conciergeReady()) return NextResponse.json({ ok: false }, { status: 400 });
   const r = await getReservation(params.code);
   if (!r) return NextResponse.json({ ok: false }, { status: 404 });
-  if (guideClosed(r)) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
+  if (guideClosed(r) && !staff) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
   if ((r.groceryFamilies || []).length >= MAX_GROCERY_FAMILIES) return NextResponse.json({ ok: false, error: "max" }, { status: 409 });
 
   await addGroceryFamily(r.id, family);
   let emailed = false;
-  if (email) {
+  if (email && notify) {
     try {
       await sendFamilyGroceryEmail(r, family, false, "huésped");
       emailed = true;
@@ -80,6 +84,7 @@ export async function DELETE(req: Request, { params }: { params: { code: string 
   const f = (r.groceryFamilies || []).find((x) => x._key === key);
   if (!f) return NextResponse.json({ ok: true });
   if (f.sentAt) return NextResponse.json({ ok: false, error: "sent" }, { status: 409 });
+  if (guideClosed(r) && !getSession()) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
   await removeGroceryFamily(r.id, key);
   return NextResponse.json({ ok: true });
 }

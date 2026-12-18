@@ -468,10 +468,12 @@ function DishGrid({
 }
 
 /** Grocery step: another family in the group sends their own list (their own link; billed to the main guest). */
-function GroceryFamilies({ code, villa, list, setList, es, closed }: { code: string; villa: string; list: GroceryFamilyView[]; setList: React.Dispatch<React.SetStateAction<GroceryFamilyView[]>>; es: boolean; closed: boolean }) {
+function GroceryFamilies({ code, villa, list, setList, es, closed, staff = false }: { code: string; villa: string; list: GroceryFamilyView[]; setList: React.Dispatch<React.SetStateAction<GroceryFamilyView[]>>; es: boolean; closed: boolean; staff?: boolean }) {
   const t = (en: string, esText: string) => (es ? esText : en);
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", phone: "" });
+  // Concierge mode: the link is emailed only when the concierge ticks the box
+  const [emailIt, setEmailIt] = useState(!staff);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [note, setNote] = useState<Record<string, string>>({});
@@ -493,7 +495,7 @@ function GroceryFamilies({ code, villa, list, setList, es, closed }: { code: str
       const res = await fetch(`/api/arrival/${encodeURIComponent(code)}/grocery-family`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email: form.email.trim(), phone: form.phone.trim(), lang: es ? "es" : "en" }),
+        body: JSON.stringify({ name, email: form.email.trim(), phone: form.phone.trim(), lang: es ? "es" : "en", notify: emailIt }),
       });
       const j = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; family?: GroceryFamilyView & { emailed?: boolean } };
       if (!res.ok || !j.family) {
@@ -583,9 +585,15 @@ function GroceryFamilies({ code, villa, list, setList, es, closed }: { code: str
               <input className="iq-input" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
             <div className="iq-field"><span className="iq-label">{t("WhatsApp (optional)", "WhatsApp (opcional)")}</span>
               <input className="iq-input" type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+1 555 123 4567" /></div>
+            {staff && (
+              <label className="arr-toggle">
+                <input type="checkbox" checked={emailIt} onChange={(e) => setEmailIt(e.target.checked)} />
+                <span>Enviarle su enlace por correo</span>
+              </label>
+            )}
             {err && <p className="arr-warn">{err}</p>}
             <div className="arr-later-actions">
-              <button type="button" className="arr-primary" disabled={busy} onClick={add}>{busy ? t("Saving…", "Guardando…") : t("Add and send their link", "Agregar y enviar su enlace")}</button>
+              <button type="button" className="arr-primary" disabled={busy} onClick={add}>{busy ? t("Saving…", "Guardando…") : staff && !emailIt ? "Agregar" : t("Add and send their link", "Agregar y enviar su enlace")}</button>
               <button type="button" className="arr-link" onClick={() => { setAdding(false); setErr(""); }}>{t("Cancel", "Cancelar")}</button>
             </div>
           </div>
@@ -737,11 +745,16 @@ const CONCIERGE_WA = "523316029391";
 /** "sáb 19 dic" → "Sáb 19 Dic" */
 const capDate = (x: string) => x.replace(/(^|[^a-záéíóúñ])([a-záéíóúñ]{3,})(?=[^a-záéíóúñ]|$)/gi, (m, p: string, w: string) => (/^(de|y|a|las)$/i.test(w) ? m : p + w.charAt(0).toUpperCase() + w.slice(1)));
 
-export default function ArrivalForm({ reservation, menus, partner = false, photo = null, locked = [], families = [] }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null; locked?: { key: string; confirmed: boolean }[]; families?: GroceryFamilyView[] }) {
+export default function ArrivalForm({ reservation, menus, partner = false, photo = null, locked = [], families = [], concierge = null }: { reservation: Reservation; menus: MenuOptions; partner?: boolean; photo?: string | null; locked?: { key: string; confirmed: boolean }[]; families?: GroceryFamilyView[]; concierge?: { email: string; panel: string } | null }) {
   const es = isEsPath(usePathname() || "/");
   const t = (en: string, esText: string) => (es ? esText : en);
   const r = reservation;
   const KEY = `bt-arrival-${r.code}`;
+  // Concierge mode (signed in to the panel + ?concierge=1): edits the guide on the guest's behalf, any day,
+  // locked services included, and applies the changes with its own button. The guest never sees it.
+  const staff = !!concierge;
+  const [notifyGuest, setNotifyGuest] = useState(false);
+  const [applied, setApplied] = useState(false);
   // What this rental includes (chosen by the concierge; managed villas use the standard)
   const setup = setupOf(r);
   const cook = setup.kitchen === "cook";
@@ -761,8 +774,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const siteBase = `https://www.beyondtravelingmx.com${es ? "/es" : ""}`;
   // Changes: the guide closes 5 days before arrival; what the concierge already requested or confirmed is locked
   const closeBy = capDate(fmtDate(guideCloseDate(r), es));
-  const closed = guideClosed(r);
-  const lockOf = (key: string) => locked.find((x) => x.key === key || x.key.startsWith(`${key}-`)) || null;
+  const closed = !staff && guideClosed(r);
+  const lockOf = (key: string) => (staff ? null : locked.find((x) => x.key === key || x.key.startsWith(`${key}-`)) || null);
   const waLink = `https://wa.me/${CONCIERGE_WA}`;
   const Locked = ({ k }: { k: string }) => {
     const l = lockOf(k);
@@ -877,10 +890,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
         setLoaded(true);
         return;
       }
-      const raw = window.localStorage.getItem(KEY);
+      const raw = staff ? null : window.localStorage.getItem(KEY);
+      const savedAt = (x: { at?: number }) => x.at || 0;
       if (raw) {
-        const saved = JSON.parse(raw) as { a: ArrivalAnswers; step: number };
-        if (saved?.a?.main) {
+        const saved = JSON.parse(raw) as { a: ArrivalAnswers; step: number; at?: number };
+        // Progress on this device from before the last send (or a change applied by the concierge) is out of date
+        if (saved?.a?.main && !(r.submittedAt && savedAt(saved) < Date.parse(r.submittedAt))) {
           const base = blankAnswers(r);
           setA(
             normalizeAnswers({
@@ -911,9 +926,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   }, [KEY]);
 
   useEffect(() => {
-    if (!loaded || sent) return;
+    if (!loaded || sent || staff) return;
     try {
-      window.localStorage.setItem(KEY, JSON.stringify({ a, step }));
+      window.localStorage.setItem(KEY, JSON.stringify({ a, step, at: Date.now() }));
     } catch {
       /* ignore */
     }
@@ -1516,7 +1531,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     setStep(target);
     window.scrollTo({ top: 0, behavior: "smooth" });
     // Save progress on the server, so it follows the guest to another device and the concierge sees where they are
-    if (r.id !== "demo" && !sent) {
+    if (r.id !== "demo" && !sent && !staff) {
       try {
         void fetch(`/api/arrival/${encodeURIComponent(r.code)}/draft`, {
           method: "POST",
@@ -1591,7 +1606,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
   const next = () => {
     const miss = missingFor(step);
-    if (miss) {
+    if (miss && !staff) {
       setStepError(miss);
       return;
     }
@@ -1806,7 +1821,37 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   };
 
   // ── Submit ───────────────────────────────────────────────────────────────
+  // Concierge: applies the changes now (no name, checkbox or required fields; the guest gets a copy only if ticked)
+  const applyAsConcierge = async () => {
+    if (!a.main.name.trim()) {
+      setError("Falta el nombre del huésped principal (paso 1).");
+      return;
+    }
+    setSending(true);
+    setError("");
+    try {
+      const res = await fetch(`/api/arrival/${encodeURIComponent(r.id === "demo" ? "demo" : r.code)}/concierge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: a, lang: es ? "es" : "en", notifyGuest }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
+      if (res.status === 401) {
+        setError("Tu sesión del panel terminó. Entra otra vez al panel y vuelve a abrir la guía desde ahí.");
+        return;
+      }
+      if (!res.ok || !json.ok) throw new Error();
+      setApplied(true);
+      setTimeout(() => window.scrollTo({ top: 0, behavior: "smooth" }), 50);
+    } catch {
+      setError("No se pudieron aplicar los cambios. Revisa tu conexión e intenta de nuevo.");
+    } finally {
+      setSending(false);
+    }
+  };
+
   const submit = async () => {
+    if (staff) return applyAsConcierge();
     for (const s0 of [0, 1, 2, 5]) {
       const miss = missingFor(s0);
       if (miss) {
@@ -1953,6 +1998,23 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
   return (
     <div className={`mr-villa gro-details arr-wrap${last ? " arr-wide" : ""}`}>
+      {/* Concierge mode: only for the signed-in team, never shown to the guest */}
+      {concierge && (
+        <div className="arr-staff" role="note">
+          <p className="arr-staff-title">Modo concierge · {concierge.email}</p>
+          {applied ? (
+            <p className="arr-staff-text">
+              <b>Cambios aplicados ✓</b> Ya están en el panel. Puedes seguir editando y volver a aplicar.{" "}
+              <a href={concierge.panel}>Volver a la renta en el panel →</a>
+            </p>
+          ) : (
+            <p className="arr-staff-text">
+              El huésped no ve esta barra. Puedes cambiar todo, aunque la guía esté cerrada o un servicio ya esté confirmado, y sin llenar los campos obligatorios.
+              Al final, usa <b>“Aplicar cambios del concierge”</b>. <a href={concierge.panel}>Volver al panel</a>
+            </p>
+          )}
+        </div>
+      )}
       {/* Progress */}
       <div className="arr-progress">
         <div className="flex items-center justify-between">
@@ -2223,7 +2285,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 {t("Open the grocery list ↗", "Abrir la lista de despensa ↗")}
               </a>
               <p className="arr-hint">{t(`Prefer to do it later? No problem: just send it by ${fmtDate(addDays(r.checkIn, -GROCERY_DEADLINE_DAYS), es)} so we have time to shop.`, `¿Prefieres hacerlo después? Sin problema: solo mándala a más tardar el ${fmtDate(addDays(r.checkIn, -GROCERY_DEADLINE_DAYS), es)} para tener tiempo de comprar.`)}</p>
-              <GroceryFamilies code={r.code} villa={r.villa} list={fams} setList={setFams} es={es} closed={closed} />
+              <GroceryFamilies code={r.code} villa={r.villa} list={fams} setList={setFams} es={es} closed={closed} staff={staff} />
             </div>
           )}
 
@@ -2998,6 +3060,20 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <p className="arr-p">{t("Please check everything. Tap “Edit” on any section to change it.", "Revisa todo. Toca “Editar” en cualquier sección para cambiarla.")}</p>
           {reviewView(
             <>
+          {staff ? (
+            <>
+              <label className="arr-toggle mt-5">
+                <input type="checkbox" checked={notifyGuest} onChange={(e) => setNotifyGuest(e.target.checked)} />
+                <span>Enviarle al huésped una copia de su guía actualizada (en su conversación de correo)</span>
+              </label>
+              {error && <p className="arr-warn mt-3" role="alert">{error}</p>}
+              {applied && <p className="arr-staff-ok mt-3">Cambios aplicados ✓ Ya están en el panel.</p>}
+              <button type="button" className="arr-primary arr-staff-btn" disabled={sending} onClick={applyAsConcierge}>
+                {sending ? "Aplicando…" : "Aplicar cambios del concierge"}
+              </button>
+            </>
+          ) : (
+            <>
           <div className="iq-field mt-5"><span className="iq-label">{t("Type your full name to confirm", "Escribe tu nombre completo para confirmar")}</span>
             <input className="iq-input" value={a.confirmName} onChange={(e) => up((x) => ({ ...x, confirmName: e.target.value }))} autoComplete="name" /></div>
           <label className="arr-toggle mt-2">
@@ -3008,6 +3084,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <button type="button" className="arr-primary" disabled={sending} onClick={submit}>
             {sending ? t("Sending…", "Enviando…") : r.submittedAt && r.id !== "demo" ? t("Send my changes to my concierge", "Enviar mis cambios a mi concierge") : t("Confirm & send to my concierge", "Confirmar y enviar a mi concierge")}
           </button>
+            </>
+          )}
             </>
           )}
         </section>
