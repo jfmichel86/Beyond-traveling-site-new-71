@@ -146,6 +146,11 @@ export async function saveDeposits(id: string, services: ConciergeService[], ext
   await mutate([{ patch: { id, set: { services, ...extra } } }]);
 }
 
+/** The concierge changed the guide on the guest's behalf (concierge mode): who and when. */
+export async function markConciergeEdit(id: string, by: string) {
+  await mutate([{ patch: { id, set: { conciergeEditAt: new Date().toISOString(), conciergeEditBy: by } } }]);
+}
+
 /** The concierge received these answers (daily summary of changes sent). */
 export async function setNotified(id: string, answers: ArrivalAnswers) {
   await mutate([{ patch: { id, set: { notifiedAnswersJson: JSON.stringify(answers) } } }]);
@@ -176,14 +181,17 @@ export type PanelReservation = Reservation & {
   archived: boolean;
   archivedAt: string;
   archivedBy: string;
+  /** Last time the concierge changed the guide on the guest's behalf, and who. */
+  conciergeEditAt?: string;
+  conciergeEditBy?: string;
 };
 
 const PANEL_FIELDS = `${RESERVATION_FIELDS}, summary, generalNotes, draftLang,
   "addVat": coalesce(addVat, true), "reminders": coalesce(reminders, []), "createdAt": _createdAt,
-  "archived": coalesce(archived, false), archivedAt, archivedBy,
+  "archived": coalesce(archived, false), archivedAt, archivedBy, conciergeEditAt, conciergeEditBy,
   groceryJson, grocerySentAt, groceryFirstAt, "groceryTimes": coalesce(groceryTimes, 0)`;
 
-type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string;
+type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string; conciergeEditAt?: string; conciergeEditBy?: string;
   groceryJson?: string | null; grocerySentAt?: string | null; groceryFirstAt?: string | null; groceryTimes?: number };
 
 function toPanel(raw: RawPanel): PanelReservation {
@@ -198,6 +206,8 @@ function toPanel(raw: RawPanel): PanelReservation {
     archived: raw.archived === true,
     archivedAt: raw.archivedAt || "",
     archivedBy: raw.archivedBy || "",
+    conciergeEditAt: raw.conciergeEditAt || "",
+    conciergeEditBy: raw.conciergeEditBy || "",
     grocery: (() => {
       const list = parse<GroceryList>(raw.groceryJson);
       return list && raw.grocerySentAt
