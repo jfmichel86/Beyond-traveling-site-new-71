@@ -1,6 +1,7 @@
 "use client";
 
-import ResolveButton from "./ResolveButton";
+import FollowupCard from "./FollowupCard";
+import type { FollowupItem } from "@/lib/followup";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -46,6 +47,8 @@ type Props = {
   summary: string;
   /** Last "Marcar correos como resueltos" (who and when), or null. */
   resolved: { at: string; by: string } | null;
+  /** The guest's pending emails, kept on the first rental of their stay group (ownerId); the other villas of the group. */
+  followup: { ownerId: string; items: FollowupItem[]; shared: string[] };
   /** Concierge mode: the guide opened for the concierge to change it on the guest's behalf; last change by the concierge. */
   guideEdit: { link: string; last: string };
   /** The guest's grocery list: received (label) or pending (deadline, reminders). */
@@ -494,7 +497,6 @@ export default function ReservationPanel(p: Props) {
               Ver conversación en Gmail ↗
             </a>
           )}
-          {p.contact.some((c) => /@/.test(c)) && <ResolveButton id={p.id} last={p.resolved} demo={p.demo} />}
         </div>
         <div className="flex flex-col items-start gap-2 border border-bt-sand bg-white px-5 py-4">
           <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text">Guía de llegada</span>
@@ -533,6 +535,9 @@ export default function ReservationPanel(p: Props) {
           </span>
         </div>
       </div>
+
+      {/* What the guest asked by email, item by item */}
+      <FollowupCard ownerId={p.followup.ownerId} initial={p.followup.items} shared={p.followup.shared} isOwner={p.followup.ownerId === p.id} />
 
       {/* Deposits to book with suppliers */}
       {depList.length > 0 && (() => {

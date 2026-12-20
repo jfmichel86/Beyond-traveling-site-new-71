@@ -5,7 +5,8 @@ import { fmtDate, isPartnerBooking, needsSetup, setupOf, STANDARD_SETUP, GROCERY
 import type { PanelReservation } from "@/lib/concierge";
 import PanelTop from "../PanelTop";
 import ReservationPanel from "./ReservationPanel";
-import { guideState, isDemo, loadOne, loadVillaSetup, nights, peopleText, servicesOf } from "../data";
+import { guideState, isDemo, loadAll, loadOne, loadVillaSetup, nights, peopleText, servicesOf } from "../data";
+import { groupOf } from "@/lib/followup";
 import { daysToArrival, groceryDeadline, isGroceryReminder, isFamilyGroceryReminder } from "@/lib/arrivalReminders";
 import { GROCERY_DEADLINE_DAYS, familyList, familyGroceryLink } from "@/lib/groceryList";
 
@@ -40,6 +41,15 @@ export default async function ReservationPage({ params }: { params: { id: string
   // Mexican Reserve booking not set up yet: start from what was saved last time for this property
   const remembered = isPartnerBooking(r.id) && !r.setup?.configured ? await loadVillaSetup(r.villa) : null;
 
+  // The guest's pending emails: one list per stay group (same guest and dates), kept on its first rental
+  const group = groupOf(await loadAll().catch(() => [r]), r.id);
+  const owner = group[0] || r;
+  const followup = {
+    ownerId: owner.id,
+    items: owner.followupItems || [],
+    shared: group.filter((x) => x.id !== r.id).map((x) => x.villa.split(" - ")[0]),
+  };
+
   const a = r.answers;
   const counts = a ? groupCounts(a.people) : null;
   const people = counts
@@ -71,6 +81,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         reminders={guideReminders.map((x) => ({ at: fmtDate(x.at.slice(0, 10), true), by: x.by }))}
         canRemind={(!r.submittedAt || pendingItems(r, r.answers).length > 0) && !!(r.answers?.main?.email || r.email) && !r.archived && !needsSetup(r)}
         summary={r.summary}
+        followup={followup}
         resolved={(() => { const l = (r.followupResolved || []).slice(-1)[0]; return l ? { at: l.at, by: l.by } : null; })()}
         guideEdit={{
           link: `/es/arrival/${r.code}?concierge=1`,
