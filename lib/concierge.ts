@@ -151,6 +151,15 @@ export async function markConciergeEdit(id: string, by: string) {
   await mutate([{ patch: { id, set: { conciergeEditAt: new Date().toISOString(), conciergeEditBy: by } } }]);
 }
 
+/** Someone of the team marked the guest's emails as resolved: who and when (kept as a history). */
+export type FollowupResolved = { _key: string; at: string; by: string; email: string };
+
+export async function markFollowupResolved(id: string, by: string, email: string) {
+  const item: FollowupResolved = { _key: Math.random().toString(36).slice(2, 12), at: new Date().toISOString(), by, email };
+  await mutate([{ patch: { id, setIfMissing: { followupResolved: [] }, insert: { after: "followupResolved[-1]", items: [item] } } }]);
+  return item;
+}
+
 /** The concierge received these answers (daily summary of changes sent). */
 export async function setNotified(id: string, answers: ArrivalAnswers) {
   await mutate([{ patch: { id, set: { notifiedAnswersJson: JSON.stringify(answers) } } }]);
@@ -184,14 +193,16 @@ export type PanelReservation = Reservation & {
   /** Last time the concierge changed the guide on the guest's behalf, and who. */
   conciergeEditAt?: string;
   conciergeEditBy?: string;
+  /** "Marcar como resuelto" history (who resolved the guest's emails, and when); the latest is last. */
+  followupResolved?: FollowupResolved[];
 };
 
 const PANEL_FIELDS = `${RESERVATION_FIELDS}, summary, generalNotes, draftLang,
   "addVat": coalesce(addVat, true), "reminders": coalesce(reminders, []), "createdAt": _createdAt,
-  "archived": coalesce(archived, false), archivedAt, archivedBy, conciergeEditAt, conciergeEditBy,
+  "archived": coalesce(archived, false), archivedAt, archivedBy, conciergeEditAt, conciergeEditBy, "followupResolved": coalesce(followupResolved, []),
   groceryJson, grocerySentAt, groceryFirstAt, "groceryTimes": coalesce(groceryTimes, 0)`;
 
-type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string; conciergeEditAt?: string; conciergeEditBy?: string;
+type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string; conciergeEditAt?: string; conciergeEditBy?: string; followupResolved?: FollowupResolved[];
   groceryJson?: string | null; grocerySentAt?: string | null; groceryFirstAt?: string | null; groceryTimes?: number };
 
 function toPanel(raw: RawPanel): PanelReservation {
@@ -208,6 +219,7 @@ function toPanel(raw: RawPanel): PanelReservation {
     archivedBy: raw.archivedBy || "",
     conciergeEditAt: raw.conciergeEditAt || "",
     conciergeEditBy: raw.conciergeEditBy || "",
+    followupResolved: raw.followupResolved || [],
     grocery: (() => {
       const list = parse<GroceryList>(raw.groceryJson);
       return list && raw.grocerySentAt

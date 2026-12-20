@@ -387,8 +387,16 @@ export function newManualService(date: string): ConciergeService {
 }
 
 /** Progress and the check-out total. */
+/**
+ * Included in the rent (breakfasts, the chef's menu, lunch/dinner prepared by the villa's cook at no extra cost):
+ * the guest only chooses dishes and times. Not a service to coordinate, so no status in the panel;
+ * they still go in the itinerary (dishes and time of each day).
+ */
+export const includedInRent = (s: { key: string; charge?: boolean }) =>
+  s.key.startsWith("breakfast-") || s.key === "chef-menu" || (/^(lunch|dinner)-/.test(s.key) && !s.charge);
+
 export function serviceTotals(list: ConciergeService[], addVat: boolean) {
-  const active = list.filter((s) => !isOff(s.status) && !s.guestRemoved);
+  const active = list.filter((s) => !isOff(s.status) && !s.guestRemoved && !includedInRent(s));
   const confirmed = active.filter((s) => s.status === "confirmed");
   const charged = active.filter((s) => s.charge && (s.cost ?? 0) > 0);
   const subtotal = charged.reduce((n, s) => n + (s.cost ?? 0), 0);
