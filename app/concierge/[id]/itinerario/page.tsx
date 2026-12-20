@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
 import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
+import { includedInRent } from "@/lib/conciergeServices";
 import PanelTop from "../../PanelTop";
 import PrintButton from "../cuenta/PrintButton";
 import { loadOne, nights, servicesOf } from "../../data";
@@ -174,7 +175,9 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
       const w = f ? villaArrivalWindow(f.time) : null;
       if (w) detail += t(` · at the villa ~${w.eta}`, ` · a la villa ~${w.eta}`);
     }
-    push(iso, { key: s.key, time: fixTimes(time), timeLabel, title: pick(s, "name"), detail, status: s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
+    // Included in the rent (breakfasts, meals by the villa's cook): no status, always happening
+    const included = includedInRent(s);
+    push(iso, { key: s.key, time: fixTimes(time), timeLabel, title: pick(s, "name"), detail, status: included ? undefined : s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
   }
   // Own arrival/departure rows: same tidy text
   for (const rows of days.values()) for (const row of rows) if (row.key.endsWith("-own")) { row.time = fixTimes(row.time); row.detail = tidy(row.detail); }
@@ -373,7 +376,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
                         <b className="font-semibold text-bt-navy">{pick(s, "name")}</b>
                         {pick(s, "detail") && <span className="text-bt-charcoal-light"> · {tidy(pick(s, "detail"))}</span>}
                         {!guestVersion && s.notes && <span className="italic text-[#6B4A12]"> · {s.notes}</span>}
-                        <span className="ml-2 inline-block align-[1px]"><Pill s={s.status} /></span>
+                        {!includedInRent(s) && <span className="ml-2 inline-block align-[1px]"><Pill s={s.status} /></span>}
                       </span>
                     </div>
                   ))}

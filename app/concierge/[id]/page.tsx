@@ -71,6 +71,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         reminders={guideReminders.map((x) => ({ at: fmtDate(x.at.slice(0, 10), true), by: x.by }))}
         canRemind={(!r.submittedAt || pendingItems(r, r.answers).length > 0) && !!(r.answers?.main?.email || r.email) && !r.archived && !needsSetup(r)}
         summary={r.summary}
+        resolved={(() => { const l = (r.followupResolved || []).slice(-1)[0]; return l ? { at: l.at, by: l.by } : null; })()}
         guideEdit={{
           link: `/es/arrival/${r.code}?concierge=1`,
           last: r.conciergeEditAt ? `${fmtDate(r.conciergeEditAt.slice(0, 10), true)} · ${r.conciergeEditBy || ""}` : "",

@@ -1,4 +1,5 @@
 import React from "react";
+import { includedInRent as isIncluded } from "@/lib/conciergeServices";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
 import { fmtDate } from "@/lib/arrival";
@@ -23,8 +24,8 @@ export default async function ServicesPage() {
   // villa's cook prepares as part of the rent (breakfasts, included lunch/dinner, the chef's menu)
   // nor the late check-out request (no supplier, no charge). Dinner reservations stay: they're booked
   // with the restaurant even though the guest pays there.
-  const includedInRent = (s: { key: string; charge: boolean }) =>
-    s.key.startsWith("breakfast-") || s.key === "chef-menu" || s.key === "late-checkout" || (/^(lunch|dinner)-/.test(s.key) && !s.charge);
+  // No supplier to book: included in the rent, or the late check-out request
+  const includedInRent = (s: { key: string; charge: boolean }) => isIncluded(s) || s.key === "late-checkout";
 
   const items: BoardItem[] = all.flatMap((r) => {
     const guest = r.answers?.main.name || r.guestName;

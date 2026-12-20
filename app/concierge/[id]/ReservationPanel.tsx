@@ -1,10 +1,12 @@
 "use client";
 
+import ResolveButton from "./ResolveButton";
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   isOff,
+  includedInRent,
   needsDeposit,
   depositOf,
   DEPOSIT_LABEL,
@@ -42,6 +44,8 @@ type Props = {
   reminders: { at: string; by: string }[];
   canRemind: boolean;
   summary: string;
+  /** Last "Marcar correos como resueltos" (who and when), or null. */
+  resolved: { at: string; by: string } | null;
   /** Concierge mode: the guide opened for the concierge to change it on the guest's behalf; last change by the concierge. */
   guideEdit: { link: string; last: string };
   /** The guest's grocery list: received (label) or pending (deadline, reminders). */
@@ -490,6 +494,7 @@ export default function ReservationPanel(p: Props) {
               Ver conversación en Gmail ↗
             </a>
           )}
+          {p.contact.some((c) => /@/.test(c)) && <ResolveButton id={p.id} last={p.resolved} demo={p.demo} />}
         </div>
         <div className="flex flex-col items-start gap-2 border border-bt-sand bg-white px-5 py-4">
           <span className="text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text">Guía de llegada</span>
@@ -613,13 +618,22 @@ export default function ReservationPanel(p: Props) {
           </div>
         )}
 
-        {services.length === 0 && (
+        {services.some(includedInRent) && (
+          <p className="border-b border-bt-sand px-4 py-3 text-[13px] text-bt-charcoal-light sm:px-6">
+            Los desayunos y comidas incluidos en la renta no son servicios por coordinar: los platillos y la hora de cada día están en el{" "}
+            <Link href={`/concierge/${encodeURIComponent(p.id)}/itinerario`} className="font-semibold text-bt-navy underline underline-offset-4">Itinerario PDF</Link>.
+          </p>
+        )}
+        {services.filter((s) => !includedInRent(s)).length === 0 && (
           <p className="px-6 py-8 text-[15px] text-bt-charcoal-light">
             {p.guide.state === "received" ? "El huésped no pidió servicios." : "Aparecerán aquí cuando el huésped envíe su guía de llegada."}
           </p>
         )}
 
         {services.map((s) => {
+          // Included in the rent (breakfasts, chef's menu, meals by the villa's cook): not a service to coordinate.
+          // Kept in the data for the itinerary, not shown here.
+          if (includedInRent(s)) return null;
           const g = groupOf(s);
           if (g) {
             const list = services.filter((x) => groupOf(x) === g);

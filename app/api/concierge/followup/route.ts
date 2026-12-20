@@ -4,7 +4,7 @@
 import { NextResponse } from "next/server";
 import { conciergeReady, listReservations } from "@/lib/concierge";
 import { fmtDate, pendingItems } from "@/lib/arrival";
-import { depositOf, needsDeposit } from "@/lib/conciergeServices";
+import { depositOf, includedInRent, needsDeposit } from "@/lib/conciergeServices";
 import { groceryDeadline } from "@/lib/arrivalReminders";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export async function GET(req: Request) {
       .filter((r) => !r.archived && r.checkOut >= today && days(today, r.checkIn) <= 60)
       .map((r) => {
         const a = r.answers;
-        const live = r.services.filter((s) => !s.guestRemoved);
+        const live = r.services.filter((s) => !s.guestRemoved && !includedInRent(s));
         const svc = (st: string) =>
           live.filter((s) => s.status === st).map((s) => ({ name: s.name, when: cap(s.when || ""), detail: s.detail || "" }));
         const depositsDue = live
@@ -54,6 +54,8 @@ export async function GET(req: Request) {
           panel: `https://www.beyondtravelingmx.com/concierge/${encodeURIComponent(r.id)}`,
           open,
           changed,
+          // "Marcar correos como resueltos": emails before this moment don't count as pending
+          resolved: (() => { const l = (r.followupResolved || []).slice(-1)[0]; return l ? { at: l.at, by: l.by } : null; })(),
           pending: svc("pending"),
           requested: svc("requested"),
           confirmed: svc("confirmed"),
