@@ -249,6 +249,11 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   const dayList = [...days.entries()]
     .sort(([x], [y]) => (x || "9999").localeCompare(y || "9999"))
     .map(([iso, rows]) => [iso, rows.sort((p, q) => order(p) - order(q))] as const);
+  // All transportation services together, in date and time order (also shown day by day)
+  const isTransfer = (key: string, title: string) => /^(arr|dep)-/.test(key) || (!/^(breakfast|lunch|dinner|cart|act|cel)-/.test(key) && /traslado|transfer|transporte|transportation|shuttle/i.test(title));
+  const transfers = dayList.flatMap(([iso, rows]) => rows.filter((row) => isTransfer(row.key, row.title)).map((row) => ({ iso, row })));
+  const shortDay = (iso: string) =>
+    iso ? capDates(new Date(`${iso}T12:00:00`).toLocaleDateString(es ? "es-MX" : "en-US", { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, "")) : t("Date TBC", "Fecha por confirmar");
   const dayTitle = (iso: string) => {
     if (!iso) return t("Date to be confirmed", "Fecha por confirmar");
     const d = new Date(`${iso}T12:00:00`).toLocaleDateString(es ? "es-MX" : "en-US", { weekday: "long", day: "numeric", month: "long" });
@@ -381,6 +386,29 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
                   {babyText.length > 0 && <p className="m-0 py-[2px] text-[11px]"><b className="font-semibold text-bt-navy">{t("Baby items", "Artículos para bebé")}:</b> {babyText.join(" · ")}</p>}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Transportation: every transfer in one list */}
+          {transfers.length > 0 && (
+            <div className="break-inside-avoid border-b border-bt-sand px-5 py-2.5">
+              <H>{t("Transportation", "Traslados")}</H>
+              {transfers.map(({ iso, row }) => (
+                <div key={`t-${row.key}`} className="grid grid-cols-[78px_64px_1fr_auto] items-start gap-x-2 border-b border-bt-sand/70 py-[3px] text-[11px] last:border-0">
+                  <span className="whitespace-nowrap font-semibold leading-tight text-bt-navy">{shortDay(iso)}</span>
+                  <span className="whitespace-nowrap tabular-nums leading-tight text-bt-charcoal-light">
+                    {row.time}
+                    {row.timeLabel && <span className="block text-[8.5px] uppercase tracking-[0.08em]">{row.timeLabel}</span>}
+                  </span>
+                  <span>
+                    <b className={`font-semibold ${row.off ? "text-bt-charcoal-light line-through" : "text-bt-navy"}`}>{row.title}</b>
+                    {row.detail && <span className="text-bt-charcoal-light"> · <DetailText text={row.detail} /></span>}
+                    {!guestVersion && row.note && <span className="italic text-[#6B4A12]"> · {row.note}</span>}
+                    {shared.has(row.key) && !row.off && <span className="block text-[10px] font-semibold text-[#1F6B3A]">↔ {shared.get(row.key)}</span>}
+                  </span>
+                  {row.status ? <Pill s={row.status} /> : <span />}
+                </div>
+              ))}
             </div>
           )}
 

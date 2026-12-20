@@ -626,8 +626,14 @@ export default function ReservationPanel(p: Props) {
             if (list[0]._key !== s._key) return null; // the whole group is drawn at its first item
             const shown = !!openGroups[g.id];
             const live = list.filter((x) => !isOff(x.status));
-            const done = list.filter((x) => x.status === "confirmed").length;
-            const same = list.every((x) => x.status === list[0].status) ? list[0].status : null;
+            const done = live.filter((x) => x.status === "confirmed").length;
+            const offCount = list.length - live.length;
+            // The group's status comes from the services still on: cancelled or unavailable ones don't make it "Pendiente".
+            // Mixed active statuses show the least advanced one (pending → requested → confirmed).
+            const RANK: Record<string, number> = { pending: 0, requested: 1, confirmed: 2 };
+            const base = live.length ? live : list;
+            const same = base.every((x) => x.status === base[0].status) ? base[0].status : null;
+            const groupValue = same || (live.length ? live.reduce((m, x) => ((RANK[x.status] ?? 0) < (RANK[m.status] ?? 0) ? x : m)).status : "cancelled");
             const total = live.filter((x) => x.charge).reduce((n, x) => n + (x.cost || 0), 0);
             const first = splitWhen(list[0].when).day;
             const last = splitWhen(list[list.length - 1].when).day;
@@ -657,10 +663,15 @@ export default function ReservationPanel(p: Props) {
                   <div className="flex flex-col items-start gap-1">
                     <StatusSelect
                       label={`Estado de todos: ${g.title}`}
-                      value={same || "pending"}
-                      onChange={(v) => setServices((all) => all.map((x) => (groupOf(x) === g ? { ...x, status: v, guestChangedAt: undefined, guestChangeKind: undefined } : x)))}
+                      value={groupValue}
+                      // Changes all of them, except that confirming or requesting doesn't bring back the cancelled ones
+                      onChange={(v) => setServices((all) => all.map((x) => (groupOf(x) === g && (isOff(v) || !live.length || !isOff(x.status)) ? { ...x, status: v, guestChangedAt: undefined, guestChangeKind: undefined } : x)))}
                     />
-                    <span className="text-[12px] text-bt-charcoal-light">{same ? "Cambia todos" : "Mixto"} · {done} de {list.length} confirmados</span>
+                    <span className="text-[12px] text-bt-charcoal-light">
+                      {same ? "Cambia todos" : "Mixto"}
+                      {live.length ? ` · ${done} de ${live.length} confirmados` : ""}
+                      {offCount ? ` · ${offCount} ${list.filter((x) => x.status === "cancelled").length === offCount ? (offCount === 1 ? "cancelado" : "cancelados") : offCount === 1 ? "fuera" : "fuera (cancelados o no disponibles)"}` : ""}
+                    </span>
                   </div>
                   <span className={`text-[13px] ${g.cost ? "font-semibold text-bt-navy" : "text-bt-charcoal-light"}`}>{g.cost ? `$${total.toLocaleString("en-US")}` : "Sin costo"}</span>
                   <span className="text-[12px] text-bt-charcoal-light">Notas de cada uno en la lista</span>

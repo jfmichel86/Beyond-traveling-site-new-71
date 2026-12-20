@@ -44,7 +44,8 @@ export async function GET(req: Request) {
     const day = cap(new Date(`${mxToday()}T12:00:00`).toLocaleDateString("es-MX", { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, ""));
     const { subject, html, text } = renderChangeDigest(entries, day);
     try {
-      await sendViaSheet({ email: GROCERY_EMAIL, subject, html, text });
+      // Every day in the same conversation, so the concierge keeps reviewing one thread
+      await sendViaSheet({ email: GROCERY_EMAIL, subject, html, text, thread: "summary", bookingId: "RESUMEN-CAMBIOS", threadSubject: "Cambios en guías de llegada" });
     } catch (err) {
       console.error(err);
       return NextResponse.json({ ok: false, error: "send-failed" }, { status: 500 }); // nothing marked: tomorrow's summary includes them
