@@ -29,6 +29,12 @@ export const DEMO_PANEL: PanelReservation[] = [
   base("booking-MR-0002", "Daniel Brooks", "Kupuri 29", "2027-02-14", "2027-02-21", { adults: 8, children: 2 }),
   base("booking-BK-0052", "Alex Johnson", "Villa Brezza", "2026-12-19", "2026-12-26", {
     submittedAt: "2026-11-03T15:00:00Z",
+    // Pending emails (local preview of the panel's "Pendientes por correo")
+    followupItems: [
+      { _key: "f1", text: "Quiere llegar a la 1 pm en lugar de 3:45 pm", askedOn: "Dom 20 Dic", source: "email", createdAt: "2026-12-20T15:00:00Z", status: "open", by: "Correo del huésped", at: "2026-12-20T15:00:00Z", history: [{ _key: "h1", status: "open", by: "Correo del huésped", at: "2026-12-20T15:00:00Z" }] },
+      { _key: "f2", text: "Cena en Tuna Blanca el 23 de Dic para 6 personas", askedOn: "Vie 18 Dic", source: "email", createdAt: "2026-12-18T17:00:00Z", status: "waiting", by: "Paloma", at: "2026-12-19T16:00:00Z", history: [{ _key: "h2", status: "open", by: "Correo del huésped", at: "2026-12-18T17:00:00Z" }, { _key: "h3", status: "waiting", by: "Paloma", at: "2026-12-19T16:00:00Z" }] },
+      { _key: "f3", text: "¿La villa tiene cuna?", askedOn: "Jue 17 Dic", source: "email", createdAt: "2026-12-17T17:00:00Z", status: "resolved", by: "Correo de concierge@", at: "2026-12-18T15:00:00Z", history: [{ _key: "h4", status: "open", by: "Correo del huésped", at: "2026-12-17T17:00:00Z" }, { _key: "h5", status: "resolved", by: "Correo de concierge@", at: "2026-12-18T15:00:00Z" }] },
+    ],
     // Two families in the villa: the main guest's list, plus the other family's (billed to Alex)
     grocery: {
       list: {

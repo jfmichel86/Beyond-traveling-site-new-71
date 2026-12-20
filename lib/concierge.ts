@@ -12,6 +12,7 @@ import type { ArrivalAnswers, Reservation, StaySetup } from "@/lib/arrival";
 import { normalizeAnswers, villaKey } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 import type { GroceryFamily, GroceryList, SavedGroceryList } from "@/lib/groceryList";
+import type { FollowupItem } from "@/lib/followup";
 import type { CartFleetData } from "@/lib/golfCarts";
 
 const DATASET = process.env.SANITY_CONCIERGE_DATASET || "concierge";
@@ -160,6 +161,11 @@ export async function markFollowupResolved(id: string, by: string, email: string
   return item;
 }
 
+/** Saves a guest's list of pending emails (and, from the daily summary, up to when their emails were read). */
+export async function saveFollowup(id: string, items: FollowupItem[], processedAt?: string) {
+  await mutate([{ patch: { id, set: { followupItems: items, ...(processedAt ? { followupProcessedAt: processedAt } : {}) } } }]);
+}
+
 /** The concierge received these answers (daily summary of changes sent). */
 export async function setNotified(id: string, answers: ArrivalAnswers) {
   await mutate([{ patch: { id, set: { notifiedAnswersJson: JSON.stringify(answers) } } }]);
@@ -195,14 +201,17 @@ export type PanelReservation = Reservation & {
   conciergeEditBy?: string;
   /** "Marcar como resuelto" history (who resolved the guest's emails, and when); the latest is last. */
   followupResolved?: FollowupResolved[];
+  /** Things the guest asked by email (see lib/followup.ts), and up to when their emails were read. */
+  followupItems?: FollowupItem[];
+  followupProcessedAt?: string;
 };
 
 const PANEL_FIELDS = `${RESERVATION_FIELDS}, summary, generalNotes, draftLang,
   "addVat": coalesce(addVat, true), "reminders": coalesce(reminders, []), "createdAt": _createdAt,
-  "archived": coalesce(archived, false), archivedAt, archivedBy, conciergeEditAt, conciergeEditBy, "followupResolved": coalesce(followupResolved, []),
+  "archived": coalesce(archived, false), archivedAt, archivedBy, conciergeEditAt, conciergeEditBy, "followupResolved": coalesce(followupResolved, []), "followupItems": coalesce(followupItems, []), followupProcessedAt,
   groceryJson, grocerySentAt, groceryFirstAt, "groceryTimes": coalesce(groceryTimes, 0)`;
 
-type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string; conciergeEditAt?: string; conciergeEditBy?: string; followupResolved?: FollowupResolved[];
+type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string; conciergeEditAt?: string; conciergeEditBy?: string; followupResolved?: FollowupResolved[]; followupItems?: FollowupItem[]; followupProcessedAt?: string;
   groceryJson?: string | null; grocerySentAt?: string | null; groceryFirstAt?: string | null; groceryTimes?: number };
 
 function toPanel(raw: RawPanel): PanelReservation {
@@ -220,6 +229,8 @@ function toPanel(raw: RawPanel): PanelReservation {
     conciergeEditAt: raw.conciergeEditAt || "",
     conciergeEditBy: raw.conciergeEditBy || "",
     followupResolved: raw.followupResolved || [],
+    followupItems: raw.followupItems || [],
+    followupProcessedAt: raw.followupProcessedAt || "",
     grocery: (() => {
       const list = parse<GroceryList>(raw.groceryJson);
       return list && raw.grocerySentAt
