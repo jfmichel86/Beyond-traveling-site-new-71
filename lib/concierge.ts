@@ -398,11 +398,14 @@ export async function notifyArrival(
  * Sends an email from concierge@ through the Concierge Master Sheet's web app.
  * thread "guest": to the guest, inside their conversation (the thread of their Welcome email).
  * thread "internal": a notice for the concierge, inside that guest's conversation, only to concierge@
- * (guestEmail helps find it). Without thread: an email in its own thread (daily summary, carts, other people).
+ * (guestEmail helps find it). thread "summary": a daily summary to concierge@, always in the same conversation.
+ * Without thread: an email in its own thread (carts, other people).
  */
 export async function sendViaSheet(m: {
   email: string; subject: string; html: string; text: string; bookingId?: string;
-  thread?: "guest" | "internal"; guestEmail?: string; replyTo?: string;
+  thread?: "guest" | "internal" | "summary"; guestEmail?: string; replyTo?: string;
+  /** thread "summary": a daily summary that always goes in the same conversation (bookingId names it), started with this subject. */
+  threadSubject?: string;
 }) {
   const url = process.env.ARRIVAL_NOTIFY_URL;
   const secret = process.env.ARRIVAL_NOTIFY_SECRET;
