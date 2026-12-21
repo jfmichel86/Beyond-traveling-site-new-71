@@ -26,10 +26,12 @@ const authorized = (req: Request) => {
   return !!key && new URL(req.url).searchParams.get("key") === key;
 };
 
-function statusOf(r: PanelReservation, prefix: string) {
+function statusOf(r: PanelReservation, prefix: string, today: string) {
   const a = r.answers;
   const live = r.services.filter((s) => !s.guestRemoved && !includedInRent(s) && (s.name || "").trim());
-  const svc = (st: string) => live.filter((s) => s.status === st).map((s) => ({ name: prefix + s.name, when: cap(s.when || ""), detail: s.detail || "" }));
+  // A one-day service for a day that already passed is left out (ranges like a golf cart run through the stay)
+  const past = (s: (typeof live)[number]) => !!s.sortDate && s.sortDate < today && !/→/.test(s.when || "");
+  const svc = (st: string) => live.filter((s) => s.status === st && !(st === "pending" && past(s))).map((s) => ({ name: prefix + s.name, when: cap(s.when || ""), detail: s.detail || "" }));
   const open: string[] = [];
   if (!r.submittedAt) open.push(r.draft ? "Guía de llegada empezada pero sin enviar" : "Guía de llegada sin enviar");
   if (r.submittedAt && r.draft && r.draft.updatedAt > r.submittedAt) open.push("Está cambiando su guía (aún sin enviar)");
@@ -59,7 +61,8 @@ export async function GET(req: Request) {
       .map((G) => {
         const first = G[0];
         const many = G.length > 1;
-        const parts = G.map((r) => statusOf(r, many ? `${short(r.villa)} · ` : ""));
+        const parts = G.map((r) => statusOf(r, many ? `${short(r.villa)} · ` : "", today));
+        const lastOut = G.map((r) => r.checkOut).sort().slice(-1)[0];
         const join = <K extends keyof ReturnType<typeof statusOf>>(k: K) => parts.flatMap((p) => p[k] as unknown[]) as ReturnType<typeof statusOf>[K];
         const villas = Array.from(new Set(G.map((r) => r.villa)));
         const dates = (r: PanelReservation) => `${cap(fmtDate(r.checkIn, true))} → ${cap(fmtDate(r.checkOut, true, true))}`;
@@ -70,6 +73,8 @@ export async function GET(req: Request) {
           dates: G.every((r) => dates(r) === dates(first)) ? dates(first) : G.map((r) => `${short(r.villa)}: ${dates(r)}`).join(" · "),
           checkIn: first.checkIn,
           daysToArrival: days(today, first.checkIn),
+          checkOut: lastOut,
+          daysToCheckout: days(today, lastOut),
           emails: Array.from(new Set(G.flatMap((r) => [r.email, r.answers?.main?.email, ...(r.groceryFamilies || []).map((f) => f.email)]).map((e) => (e || "").trim().toLowerCase()).filter((e) => /@/.test(e)))),
           panels: G.map((r) => ({ villa: short(r.villa), url: `https://www.beyondtravelingmx.com/concierge/${encodeURIComponent(r.id)}` })),
           open: join("open"),
