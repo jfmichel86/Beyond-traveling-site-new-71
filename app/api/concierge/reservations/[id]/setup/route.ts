@@ -36,6 +36,8 @@ function clean(x: Record<string, unknown>): StaySetup | null {
     checkOutTime: time(x.checkOutTime, CHECK_OUT_TIME),
     address: typeof x.address === "string" ? x.address.trim().replace(/\s+/g, " ").slice(0, 300) : "",
     mapsUrl: maps,
+    emergencyName: typeof x.emergencyName === "string" ? x.emergencyName.trim().replace(/\s+/g, " ").slice(0, 80) : "",
+    emergencyPhone: typeof x.emergencyPhone === "string" ? x.emergencyPhone.trim().replace(/[^\d+()\- ]/g, "").slice(0, 30) : "",
   };
 }
 

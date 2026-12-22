@@ -48,6 +48,7 @@ export function setupSummary(s: StaySetup): string {
     s.kitchen === "none" ? "sin cocinero" : `${s.kitchen === "chef" ? "chef profesional" : "cocinero(a)"}: ${meals.length ? meals.join(", ") : "ninguna comida incluida"}`,
     s.kitchen !== "none" && s.extraMeals ? "comidas extra con costo" : "",
     s.address ? `📍 ${s.address}` : "",
+    s.emergencyPhone ? `Emergencias: ${[s.emergencyName, s.emergencyPhone].filter(Boolean).join(" ")}` : "",
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -75,7 +76,7 @@ export default function SetupCard(p: Props) {
       const res = await fetch(`/api/concierge/reservations/${encodeURIComponent(p.id)}/setup`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...s, menuUrl: s.menuUrl.trim(), address: s.address.trim(), mapsUrl: s.mapsUrl.trim(), extraMealsMxn: Number.isFinite(n) && n > 0 ? n : null }),
+        body: JSON.stringify({ ...s, menuUrl: s.menuUrl.trim(), address: s.address.trim(), mapsUrl: s.mapsUrl.trim(), emergencyName: (s.emergencyName || "").trim(), emergencyPhone: (s.emergencyPhone || "").trim(), extraMealsMxn: Number.isFinite(n) && n > 0 ? n : null }),
       });
       if (res.status === 401) {
         window.location.href = "/concierge/login";
@@ -209,6 +210,36 @@ export default function SetupCard(p: Props) {
               {!p.partner && " En las villas administradas no hace falta: ya tienen su dirección."}
             </span>
           </div>
+
+          {p.partner && (
+            <div className="flex flex-col gap-2 md:col-span-2">
+              <span className={label}>Contacto de emergencia de la propiedad (opcional)</span>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  className="min-h-[40px] border border-bt-sand-dark px-3 text-[14px]"
+                  value={s.emergencyName || ""}
+                  aria-label="Nombre del contacto de emergencia"
+                  maxLength={80}
+                  placeholder="Nombre, ej. Luis (mantenimiento)"
+                  onChange={(e) => set({ emergencyName: e.target.value })}
+                />
+                <input
+                  className="min-h-[40px] border border-bt-sand-dark px-3 text-[14px]"
+                  type="tel"
+                  value={s.emergencyPhone || ""}
+                  aria-label="Teléfono del contacto de emergencia"
+                  maxLength={30}
+                  placeholder="Teléfono, ej. +52 322 000 0000"
+                  onChange={(e) => set({ emergencyPhone: e.target.value })}
+                />
+              </div>
+              <span className="text-[12.5px] text-bt-charcoal-light">
+                {(s.emergencyName || "").trim() && !(s.emergencyPhone || "").trim()
+                  ? "Falta el teléfono: sin él, el contacto no sale en el itinerario."
+                  : "Para emergencias reales después de las 8:00 pm (fuga de agua, corte de luz). Sale en las notas de la casa del itinerario y se guarda para las siguientes rentas de esta propiedad. Si lo dejas vacío, esa nota no aparece."}
+              </span>
+            </div>
+          )}
 
           {s.kitchen === "chef" && (
             <div className="flex flex-col gap-2">

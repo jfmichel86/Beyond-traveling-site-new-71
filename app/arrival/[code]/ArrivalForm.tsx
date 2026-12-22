@@ -37,6 +37,11 @@ import {
   rid,
   villaArrivalWindow,
   vehicleName,
+  NOTE_MAX,
+  cleanNote,
+  noteText,
+  needsJuice,
+  openDishes,
   lateCheckoutAfter,
   seasonFor,
   summarize,
@@ -65,6 +70,7 @@ import {
 } from "@/lib/arrival";
 import Image from "next/image";
 import { servicesFromAnswers } from "@/lib/conciergeServices";
+import { DISH_CHOICES, JUICES, choicesText, chosenName, juiceText, openChoices } from "@/lib/dishChoices";
 import "@/app/properties/villa.css";
 import "@/app/groceries/groceries.css";
 import { GROCERY_DEADLINE_DAYS, MAX_GROCERY_FAMILIES, type GroceryFamilyView } from "@/lib/groceryList";
@@ -132,6 +138,16 @@ function DayNote({ label, value, placeholder, onChange }: { label: string; value
       <span className="iq-label">{label}</span>
       <input className="iq-input" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
     </div>
+  );
+}
+
+/** A short note in its own box: transfers and each day's meals. */
+function NoteBox({ label, value, placeholder, onChange, line = false }: { label: string; value?: string; placeholder: string; onChange: (v: string | undefined) => void; line?: boolean }) {
+  return (
+    <label className={`arr-notebox${line ? " has-line" : ""}`}>
+      <span className="iq-label">{label}</span>
+      <textarea className="iq-input" rows={2} maxLength={NOTE_MAX} value={value || ""} placeholder={placeholder} onChange={(e) => onChange(e.target.value || undefined)} />
+    </label>
   );
 }
 
@@ -363,6 +379,67 @@ function DishGrid({
   const setCount = (dish: string, k: "adults" | "children", n: number) =>
     onChange(picks.map((p) => (p.dish === dish ? { ...p, [k]: Math.max(0, Math.min(n, leftFor(dish, k))) } : p)));
 
+  const setNote = (dish: string, v: string) => onChange(picks.map((p) => (p.dish === dish ? { ...p, note: v || undefined } : p)));
+  // Two or more options of a kind (eggs AND chicken): the note asks how many people want each
+  const several = (p: DishPick) => (DISH_CHOICES[p.dish]?.groups || []).find((x) => (p.choices?.[x.key] || []).length > 1);
+  const splitExample = (p: DishPick) => {
+    const two = several(p)!.options.filter((y) => (p.choices?.[several(p)!.key] || []).includes(y.key)).slice(0, 2);
+    return t(`e.g. ${two[0].en} for 4, ${two[1].en} for 2`, `ej. ${two[0].es} para 4, ${two[1].es} para 2`);
+  };
+  const noteLabel = (p: DishPick) => (
+    <p className="arr-dishnote-label">
+      {several(p) ? t("How many people want each option? You can also personalize it.", "¿Cuántas personas quieren cada opción? También puedes personalizarlo.") : t("Personalize it (optional)", "Personalízalo (opcional)")}
+    </p>
+  );
+  const dishNote = (p: DishPick) => (
+    <input
+      key={several(p) ? splitExample(p) : "note"} // new element when the example changes (the site's translator keeps the first placeholder it saw)
+      className="iq-input arr-dishnote"
+      maxLength={NOTE_MAX}
+      value={p.note || ""}
+      aria-label={t(`Note for ${p.dish}`, `Nota para ${nameOf(p.dish)}`)}
+      placeholder={several(p) ? splitExample(p) : /sweet|dessert/i.test(sectionOf(p.dish)?.key || "") ? t("e.g. less sugar, fruit on the side…", "ej. con menos azúcar, fruta aparte…") : t("e.g. add bacon, beans and tortillas on the side…", "ej. con tocino, frijoles y tortillas aparte…")}
+      onChange={(e) => setNote(p.dish, e.target.value)}
+    />
+  );
+
+  // Dishes with something to choose ("with eggs or chicken"): one or more options per group
+  const dishChoices = (p: DishPick) => {
+    const groups = DISH_CHOICES[p.dish]?.groups;
+    if (!groups) return null;
+    const open = openChoices(p);
+    return (
+      <div className="arr-opts">
+        {groups.map((x) => (
+          <div key={x.key} role="group" aria-label={`${nameOf(p.dish)}: ${t(x.label.en, x.label.es)}`}>
+            <p className="arr-opts-label">
+              {t(x.label.en, x.label.es)}
+              <span className={open.includes(x) ? "is-open" : ""}>{open.includes(x) ? t("Choose at least one", "Elige al menos una opción") : "✓"}</span>
+            </p>
+            <div className="arr-chips">
+              {x.options.map((y) => {
+                const cur = p.choices?.[x.key] || [];
+                const on = cur.includes(y.key);
+                const label = t(y.en, y.es);
+                return (
+                  <button
+                    key={y.key}
+                    type="button"
+                    aria-pressed={on}
+                    className={`arr-chip${on ? " is-on" : ""}`}
+                    onClick={() => onChange(picks.map((q) => (q.dish === p.dish ? { ...q, choices: { ...q.choices, [x.key]: on ? cur.filter((k) => k !== y.key) : [...cur, y.key] } } : q)))}
+                  >
+                    {label.charAt(0).toUpperCase() + label.slice(1)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    );
+  };
+
   const card = (sec: DishSection, o: Option) => {
     const on = picks.some((p) => p.dish === o.value);
     return (
@@ -428,6 +505,7 @@ function DishGrid({
                 {chosen.map((p) => (
                   <div key={p.dish} className="arr-who-dish">
                     <p className="arr-who-name">{nameOf(p.dish)}</p>
+                    {dishChoices(p)}
                     <div className="arr-who-counters">
                       {group.adults > 0 && (
                         <Counter label={t("Adults", "Adultos")} value={p.adults} max={leftFor(p.dish, "adults")} onChange={(n) => setCount(p.dish, "adults", n)} />
@@ -436,6 +514,21 @@ function DishGrid({
                         <Counter label={t("Children", "Niños")} value={p.children} max={leftFor(p.dish, "children")} onChange={(n) => setCount(p.dish, "children", n)} />
                       )}
                     </div>
+                    {noteLabel(p)}
+                    {dishNote(p)}
+                  </div>
+                ))}
+              </div>
+            )}
+            {!(sec.limit !== null && sec.counts !== false && chosen.length >= 2) && chosen.length > 0 && (
+              <div className="arr-who">
+                <p className="arr-who-title">{chosen.length === 1 ? t("Your dish", "Tu platillo") : t("Your dishes", "Tus platillos")}</p>
+                {chosen.map((p) => (
+                  <div key={p.dish} className="arr-who-dish">
+                    <p className="arr-who-name">{nameOf(p.dish)}</p>
+                    {dishChoices(p)}
+                    {noteLabel(p)}
+                    {dishNote(p)}
                   </div>
                 ))}
               </div>
@@ -837,7 +930,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       babyNotes: "2 cribs please, and a baby gate for the stairs",
       transport: "yes",
       arrivals: [
-        { id: "a1", party: "Johnson", airline: "Delta", flight: "1948", date: day(0), time: "1:20 pm", people: 6, vehicle: "suburban", intl: true, carSeats: 1, boosters: 0 },
+        { id: "a1", party: "Johnson", airline: "Delta", flight: "1948", date: day(0), time: "1:20 pm", people: 6, vehicle: "suburban", intl: true, carSeats: 1, boosters: 0, note: "Stop at Costco on the way" },
         { id: "a2", party: "Miller", airline: "American", flight: "2215", date: day(0), time: "4:05 pm", people: 5, vehicle: "suburban", intl: true, carSeats: 1, boosters: 1 },
       ],
       departures: [
@@ -853,7 +946,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       ],
       meals: base.meals.map((m, i) => ({
         ...m,
-        breakfast: { ...m.breakfast, on: true, time: i % 2 ? "8:30 am" : "9:00 am", savory: [{ dish: pick(menus.savory, i), adults: 0, children: 0 }], sweet: [{ dish: pick(menus.sweet, i), adults: 0, children: 0 }] },
+        breakfast: { ...m.breakfast, on: true, time: i % 2 ? "8:30 am" : "9:00 am", note: i === 1 ? "Two of us will eat at 10:30" : undefined, savory: [{ dish: pick(menus.savory, i), adults: 0, children: 0, ...(i === 1 ? { note: "add bacon" } : {}) }], sweet: [{ dish: pick(menus.sweet, i), adults: 0, children: 0 }] },
         lunch: { ...m.lunch, on: i % 3 === 1, time: "2:00 pm", dishes: [{ dish: pick(menus.lunch, i), adults: 0, children: 0 }] },
         dinner: { ...m.dinner, on: i % 2 === 0, time: "7:30 pm", dishes: [{ dish: pick(menus.dinner, i), adults: 0, children: 0 }, { dish: pick(menus.dinner, i + 3), adults: 0, children: 0 }] },
       })),
@@ -973,6 +1066,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const [lDay, setLDay] = useState(0);
   const breakfastIdx = a.meals.map((m, i) => (m.date === r.checkIn ? -1 : i)).filter((i) => i >= 0);
   const extraIdx = a.meals.map((m, i) => (m.date === r.checkOut ? -1 : i)).filter((i) => i >= 0);
+  const dishLabel = (dish: string) => { const o = [...menus.savory, ...menus.sweet, ...menus.lunch, ...menus.dinner].find((x) => x.value === dish); return o ? t(o.label, o.labelEs || o.label) : dish; };
   const setMeal = (i: number, fn: (m: MealDay) => MealDay) => up((x) => ({ ...x, meals: x.meals.map((y, j) => (j === i ? fn(y) : y)) }));
   const eaters = { adults: counts.adults + counts.unknown, children: counts.children + counts.under5 };
   // Nobody can be counted for a dish beyond the group's own size (e.g. after removing a guest)
@@ -1027,6 +1121,22 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       const ch = picks.filter((p) => sec.options.some((o) => o.value === p.dish));
       return ch.length >= 2 && ch.some((p) => !p.adults && !p.children);
     });
+  /** A chosen dish that still needs a choice (eggs or chicken…), as a message; "" when all are complete. */
+  const missingChoice = (): string => {
+    if (!cook || a.menuLater) return "";
+    if (needsJuice(r, a) && !juiceText(a.juice))
+      return t("Please choose the juice for your breakfasts: orange, green or both.", "Elige el jugo para tus desayunos: naranja, verde o ambos.");
+    const x = openDishes(r, a).find((y) => !lockOf(`${y.meal}-${y.date}`));
+    if (x) {
+      const [mEn, mEs] = { breakfast: ["breakfast", "el desayuno"], lunch: ["lunch", "la comida"], dinner: ["dinner", "la cena"] }[x.meal];
+      const opts = (k: "en" | "es") => openChoices(x.pick).map((g) => g.options.map((y) => y[k]).join(" / ")).join("; ");
+      return t(
+        `${dishLabel(x.pick.dish)} (${mEn}, ${fmtDate(x.date)}): please choose an option (${opts("en")}), so we know what to buy.`,
+        `${dishLabel(x.pick.dish)} (${mEs} del ${capDate(fmtDate(x.date, true))}): elige una opción (${opts("es")}), para saber qué comprar.`
+      );
+    }
+    return "";
+  };
   const goDay = (set: (n: number) => void, n: number, anchor: string) => {
     set(n);
     document.getElementById(anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1126,7 +1236,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       .filter((x) => x.b || x.l || x.d);
     // Consecutive days with exactly the same meals are shown once ("Sun 20 – Fri 25")
     const sig = (x: (typeof mealDays)[number]) =>
-      JSON.stringify([x.b && x.m.breakfast.time, x.b && x.m.breakfast.savory, x.b && x.m.breakfast.sweet, x.l && x.m.lunch, x.d && x.m.dinner]);
+      JSON.stringify([x.b && x.m.breakfast.time, x.b && x.m.breakfast.savory, x.b && x.m.breakfast.sweet, x.b && x.m.breakfast.note, x.l && x.m.lunch, x.d && x.m.dinner]);
     const mealGroups: { first: (typeof mealDays)[number]; last: string; days: number }[] = [];
     for (const x of mealDays) {
       const g = mealGroups[mealGroups.length - 1];
@@ -1189,7 +1299,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       ...(pend.includes("activities") ? [t(`Celebrations & activities: add them ${laterBy}`, `Celebraciones y actividades: agrégalas ${laterBy}`)] : []),
     ];
     const requests = a.activities.length + a.celebrations.length;
-    const dishNames = (picks: DishPick[]) => picks.map((p) => { const o = optOf(p.dish); return o ? t(o.label, o.labelEs || o.label) : p.dish; }).join(", ");
+    const dishNames = (picks: DishPick[]) => picks.map((p) => { const o = optOf(p.dish); const n = [choicesText(p, es), cleanNote(p.note)].filter(Boolean).join("; "); return (chosenName(p, es) || (o ? t(o.label, o.labelEs || o.label) : p.dish)) + (n ? ` (${n})` : ""); }).join(", ");
     const KV = ({ lines }: { lines: Line[] }) => (
       <dl className="arr-rv-kv">
         {lines.map((x, i) => (
@@ -1206,17 +1316,17 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       const x = new Date(`${d}T12:00:00`);
       return `${x.toLocaleDateString(loc, { weekday: "short" }).replace(".", "")} ${x.getDate()} ${mo(d)}`;
     };
-    type FRow = { key: string; date: string; flight: string; time: string; miss: boolean; transfer: string; extra: string };
+    type FRow = { key: string; date: string; flight: string; time: string; miss: boolean; transfer: string; extra: string; note?: string };
     const arrRows: FRow[] = [];
     const depRows: FRow[] = [];
     if (a.transport === "yes") {
       a.arrivals.forEach((f) => {
         const w = villaArrivalWindow(f.time);
-        arrRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: w ? `~${w.eta}` : "" });
+        arrRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: w ? `~${w.eta}` : "", note: noteText(f.note, es) });
       });
       a.departures.forEach((f) => {
         const p = f.private ? null : pickupFor(f.time, f.intl);
-        depRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: p || "" });
+        depRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: p || "", note: noteText(f.note, es) });
       });
     } else if (a.transport === "no" && a.ownMode) {
       const o = a.ownArrival;
@@ -1306,6 +1416,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                     <span>{timeCell(x)}</span>
                     <span>{x.transfer}</span>
                     <span>{x.extra ? t(`at the villa ${x.extra}`, `a la villa ${x.extra}`) : "—"}</span>
+                    {x.note && <span className="arr-rv-trnote">{x.note}</span>}
                   </div>
                 ))}
                 {depRows.map((x, i) => (
@@ -1316,6 +1427,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                     <span>{timeCell(x)}</span>
                     <span>{x.transfer}</span>
                     <span>{x.extra ? t(`pickup ${x.extra}`, `recogida ${x.extra}`) : "—"}</span>
+                    {x.note && <span className="arr-rv-trnote">{x.note}</span>}
                   </div>
                 ))}
               </div>
@@ -1351,6 +1463,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               </div>
             </div>
             {chefNotes.length > 0 && <p className="arr-rv-line mt-2"><b>{t("For the chef", "Para el chef")}:</b> {chefNotes.map(clean).join(" ")}</p>}
+            {needsJuice(r, a) && juiceText(a.juice) && <p className="arr-rv-line mt-2"><b>{t("With every breakfast", "Con cada desayuno")}:</b> {juiceText(a.juice, es)}</p>}
             {mealGroups.length > 0 && (
               <div className="arr-rv-mtable">
                 <div className="arr-rv-mrow arr-rv-mhead">
@@ -1360,8 +1473,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   <span>{t("Dinner", "Cena")}</span>
                 </div>
                 {mealGroups.map(({ first: { m, b, l, d }, last, days }) => {
-                  const one = (label: string, on: boolean, time: string, text: string) =>
-                    on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}</span>) : (<span className="arr-rv-dash">—</span>);
+                  const one = (label: string, on: boolean, time: string, text: string, note?: string) =>
+                    on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}{!chef && cleanNote(note) && <em className="arr-rv-mnote">{noteText(note, es)}</em>}</span>) : (<span className="arr-rv-dash">—</span>);
                   const bText = chef ? t("Menu by the chef", "Menú del chef") : dishNames([...m.breakfast.savory, ...m.breakfast.sweet]) || t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt");
                   const lText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.lunch.dishes) || t("To be decided", "Por definir");
                   const dText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.dinner.dishes) || t("To be decided", "Por definir");
@@ -1371,9 +1484,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                         {days === 1 ? `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} ${mo(m.date)}` : `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} – ${wd(last)} ${new Date(`${last}T12:00:00`).getDate()} ${mo(last)}`}
                         {days > 1 && <small>{t(`${days} days`, `${days} días`)}</small>}
                       </span>
-                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText)}
-                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText)}
-                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText)}
+                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText, m.breakfast.note)}
+                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText, m.lunch.note)}
+                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText, m.dinner.note)}
                     </div>
                   );
                 })}
@@ -1597,6 +1710,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               );
       }
     }
+    if (s === 3 && missingChoice()) return missingChoice();
     if (s === 5) {
       if (a.activities.some((x) => x.activity === "Dinner reservation" && !x.notes.trim()))
         return t("Please tell us which restaurant you'd like for your dinner reservation.", "Cuéntanos qué restaurante prefieres para tu reservación de cena.");
@@ -1692,7 +1806,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <div key={f.id} className="arr-card">
             <p className="arr-card-title">{dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`)}</p>
             <p className="arr-p" style={{ margin: 0 }}>
-              {[capDate(fmtDate(f.date, es)), f.private ? t("Private flight", "Vuelo privado") : `${f.airline} ${f.flight}`.trim(), f.time, f.party, `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, vehicleName(f.vehicle)].filter(Boolean).join(" · ")}
+              {[capDate(fmtDate(f.date, es)), f.private ? t("Private flight", "Vuelo privado") : `${f.airline} ${f.flight}`.trim(), f.time, f.party, `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, vehicleName(f.vehicle), noteText(f.note, es)].filter(Boolean).join(" · ")}
             </p>
             <Locked k={`${dep ? "dep" : "arr"}-${f.id}`} />
           </div>
@@ -1760,6 +1874,15 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               options={VEHICLES.map((v) => ({ value: v.key, label: `${v.name} · ${t("up to", "hasta")} ${v.seats} · ${mxn(v.mxn)}` }))}
               onChange={(v) => setFlight(dep, f.id, { vehicle: v as Flight["vehicle"] })}
             />
+            <NoteBox
+              label={t("Notes for this transfer (optional)", "Notas para este traslado (opcional)")}
+              value={f.note}
+              placeholder={dep ? t("e.g. golf bags, stop on the way to the airport…", "ej. bolsas de golf, parada camino al aeropuerto…") : t("e.g. stop at Costco or the supermarket on the way…", "ej. parada en Costco o en el supermercado de camino…")}
+              onChange={(v) => setFlight(dep, f.id, { note: v })}
+            />
+            <p className="arr-hint" style={{ margin: "0 0 4px" }}>
+              {t("Any stop on the way has an additional cost, depending on how long it takes. Your concierge will confirm the price.", "Cualquier parada en el camino tiene un costo adicional, según el tiempo que tome. Tu concierge te confirmará el precio.")}
+            </p>
           </div>
         ))}
         <button type="button" className="arr-add" onClick={() => up((x) => ({ ...x, [dep ? "departures" : "arrivals"]: [...list, newFlight(dep)] }))}>
@@ -1858,6 +1981,10 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
         setError(`${STEPS[s0]}: ${miss}`);
         return;
       }
+    }
+    if (missingChoice()) {
+      setError(`${STEPS[3]}: ${missingChoice()}`);
+      return;
     }
     if (!a.main.name.trim() || !a.confirmName.trim() || !a.confirmed) {
       setError(t("Please type your name and tick the box to confirm.", "Escribe tu nombre y marca la casilla para confirmar."));
@@ -2391,6 +2518,27 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           ) : (<>
           <p className="arr-p">{t("Breakfast preparation is included (groceries are charged separately). It always comes with fresh fruit, juice, coffee, granola and yogurt. For each morning, choose up to 2 savory and 2 sweet dishes.", "La preparación del desayuno está incluida (la despensa se cobra aparte). Siempre incluye fruta fresca, jugo, café, granola y yogurt. Para cada mañana, elige hasta 2 platillos salados y 2 dulces.")}</p>
           {!a.menuLater && <p className="arr-hint">{t("Tap a photo to choose a dish, or tap “i” to see what it is.", "Toca una foto para elegir un platillo, o toca la “i” para ver de qué se trata.")}</p>}
+          {cook && needsJuice(r, a) && (
+            <div className="arr-who" style={{ paddingBottom: 12 }}>
+              <div className="arr-opts" style={{ margin: 0 }} role="group" aria-label={t("Juice for breakfast", "Jugo para el desayuno")}>
+                <p className="arr-opts-label">
+                  <b>{t("Which juice would you like with breakfast during your stay?", "¿Qué jugo prefieres con el desayuno durante tu estancia?")}</b>
+                  <span className={juiceText(a.juice) ? "" : "is-open"}>{juiceText(a.juice) ? "✓" : t("Choose one or both", "Elige uno o ambos")}</span>
+                </p>
+                <div className="arr-chips">
+                  {JUICES.map((y) => {
+                    const on = (a.juice || []).includes(y.key);
+                    const label = t(y.en, y.es);
+                    return (
+                      <button key={y.key} type="button" aria-pressed={on} className={`arr-chip${on ? " is-on" : ""}`} onClick={() => up((x) => ({ ...x, juice: on ? (x.juice || []).filter((k) => k !== y.key) : [...(x.juice || []), y.key] }))}>
+                        {label.charAt(0).toUpperCase() + label.slice(1)}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
           </>)}
           {breakfastIdx.length > 0 && (() => {
             const pos = Math.min(bDay, breakfastIdx.length - 1);
@@ -2422,7 +2570,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                     <button
                       type="button"
                       className="arr-copy"
-                      onClick={() => setMeal(i, (x) => ({ ...x, breakfast: { ...prev.breakfast, savory: prev.breakfast.savory.map((p) => ({ ...p })), sweet: prev.breakfast.sweet.map((p) => ({ ...p })) } }))}
+                      onClick={() => setMeal(i, (x) => ({ ...x, breakfast: { ...prev.breakfast, note: x.breakfast.note, savory: prev.breakfast.savory.map((p) => ({ ...p })), sweet: prev.breakfast.sweet.map((p) => ({ ...p })) } }))}
                     >
                       {t(`Same as ${fmtDate(prev.date, es)}`, `Igual que el ${fmtDate(prev.date, es)}`)}
                     </button>
@@ -2458,6 +2606,15 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       <DishGrid key={`${m.date}-savory`} sections={savorySections} picks={m.breakfast.savory} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, savory: p } }))} />
                       <DishGrid key={`${m.date}-sweet`} sections={sweetSections} picks={m.breakfast.sweet} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, sweet: p } }))} />
                       </>)}
+                      {cook && (
+                        <NoteBox
+                          line
+                          label={t(`Notes for breakfast on ${fmtDate(m.date)} (optional)`, `Notas para el desayuno del ${capDate(fmtDate(m.date, true))} (opcional)`)}
+                          value={m.breakfast.note}
+                          placeholder={t("e.g. two people will eat later, set the table outside…", "ej. dos personas desayunan más tarde, poner la mesa afuera…")}
+                          onChange={(v) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, note: v } }))}
+                        />
+                      )}
                       {chef && (
                         <DayNote
                           label={t("Note for the chef (optional)", "Nota para el chef (opcional)")}
@@ -2539,8 +2696,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       onClick={() =>
                         setMeal(i, (x) => ({
                           ...x,
-                          lunch: { ...prev.lunch, dishes: prev.lunch.dishes.map((p) => ({ ...p })) },
-                          dinner: { ...prev.dinner, dishes: prev.dinner.dishes.map((p) => ({ ...p })) },
+                          lunch: { ...prev.lunch, note: x.lunch.note, dishes: prev.lunch.dishes.map((p) => ({ ...p })) },
+                          dinner: { ...prev.dinner, note: x.dinner.note, dishes: prev.dinner.dishes.map((p) => ({ ...p })) },
                         }))
                       }
                     >
@@ -2555,6 +2712,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                             {meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")} · {m[meal].time}
                           </p>
                           {m[meal].dishes.length > 0 && <p className="arr-hint" style={{ margin: 0 }}>{m[meal].dishes.map((p) => { const o = extraSections(meal).flatMap((x) => x.options).find((x) => x.value === p.dish); return o ? t(o.label, o.labelEs || o.label) : p.dish; }).join(", ")}</p>}
+                          {(cleanNote(m[meal].note) || m[meal].dishes.some((p) => cleanNote(p.note) || choicesText(p, es))) && <p className="arr-hint" style={{ margin: 0 }}>{[...m[meal].dishes.filter((p) => cleanNote(p.note) || choicesText(p, es)).map((p) => `${chosenName(p, es) || dishLabel(p.dish)}: ${[choicesText(p, es), cleanNote(p.note)].filter(Boolean).join("; ")}`), noteText(m[meal].note, es)].filter(Boolean).join(" · ")}</p>}
                           <Locked k={`${meal}-${m.date}`} />
                         </>
                       ) : (<>
@@ -2570,6 +2728,15 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                           <Picker label={t("Time", "Hora")} value={m[meal].time} options={meal === "lunch" ? TIMES.slice(20, 40) : TIMES.slice(44, 64)} placeholder={meal === "lunch" ? "2:00 pm" : "7:30 pm"} onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], time: v } }))} />
                           {cook && a.menuLater && <p className="arr-hint">{t("Dishes: you'll choose them later.", "Platillos: los eligen después.")}</p>}
                           {cook && !a.menuLater && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
+                          {cook && (
+                            <NoteBox
+                              line
+                              label={meal === "lunch" ? t(`Notes for lunch on ${fmtDate(m.date)} (optional)`, `Notas para la comida del ${capDate(fmtDate(m.date, true))} (opcional)`) : t(`Notes for dinner on ${fmtDate(m.date)} (optional)`, `Notas para la cena del ${capDate(fmtDate(m.date, true))} (opcional)`)}
+                              value={m[meal].note}
+                              placeholder={t("e.g. kids eat earlier, birthday dinner, not spicy…", "ej. los niños comen antes, cena de cumpleaños, sin picante…")}
+                              onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], note: v } }))}
+                            />
+                          )}
                         </div>
                       )}
                       </>)}

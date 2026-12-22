@@ -467,3 +467,21 @@
 .mr-villa .arr-staff-text a { color: #fff; text-decoration: underline; text-underline-offset: 3px; }
 .mr-villa .arr-staff-ok { font-family: var(--font-inter, Inter), sans-serif; font-size: 14px; font-weight: 600; color: #1F6B3A; }
 .mr-villa .arr-primary.arr-staff-btn { background: #8A4B12; border-color: #8A4B12; }
+
+/* Guest's notes: transfers, meals and dishes */
+.mr-villa .arr-notebox { display: block; margin: 14px 0 10px; }
+.mr-villa .arr-notebox.has-line { padding-top: 14px; border-top: 1px dashed var(--sand); }
+.mr-villa .arr-notebox .iq-label { display: block; margin-bottom: 6px; }
+.mr-villa .arr-notebox textarea { width: 100%; min-height: 64px; resize: vertical; }
+.mr-villa .arr-dishnote { width: 100%; background: #fff; margin: 4px 0 8px; }
+.mr-villa .arr-dishnote-label { font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; color: var(--charcoal-light); margin: 8px 0 0; }
+.mr-villa .arr-rv-tr > .arr-rv-trnote { grid-column: 2 / -1; font-size: 12.5px; color: var(--charcoal-light); }
+.mr-villa .arr-rv-mnote { display: block; font-style: normal; color: var(--charcoal-light); }
+@media (max-width: 759px) { .mr-villa .arr-rv-tr > .arr-rv-trnote { grid-column: 1 / -1; } }
+
+/* Dishes with something to choose (eggs or chicken…) */
+.mr-villa .arr-opts { margin: 6px 0 10px; display: grid; gap: 10px; }
+.mr-villa .arr-opts-label { display: flex; justify-content: space-between; gap: 12px; margin: 0; font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; color: var(--charcoal); }
+.mr-villa .arr-opts-label span { color: var(--charcoal-light); }
+.mr-villa .arr-opts-label span.is-open { color: #8A4B12; font-weight: 600; }
+.mr-villa .arr-opts .arr-chip { min-height: 40px; }

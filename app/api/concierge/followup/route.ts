@@ -7,7 +7,9 @@
 //      new things the guest asked by email, items the concierge answered by email, and up to when emails were read.
 import { NextResponse } from "next/server";
 import { conciergeReady, getReservationById, listReservations, saveFollowup, type PanelReservation } from "@/lib/concierge";
-import { fmtDate, pendingItems } from "@/lib/arrival";
+import { fmtDate, openDishes, pendingItems } from "@/lib/arrival";
+import { openChoices } from "@/lib/dishChoices";
+import { MENU_ES } from "@/lib/villaDiningMenu";
 import { depositOf, includedInRent, needsDeposit } from "@/lib/conciergeServices";
 import { groceryDeadline } from "@/lib/arrivalReminders";
 import { newItem, setStatus, stayGroups } from "@/lib/followup";
@@ -36,6 +38,19 @@ function statusOf(r: PanelReservation, prefix: string, today: string) {
   if (!r.submittedAt) open.push(r.draft ? "Guía de llegada empezada pero sin enviar" : "Guía de llegada sin enviar");
   if (r.submittedAt && r.draft && r.draft.updatedAt > r.submittedAt) open.push("Está cambiando su guía (aún sin enviar)");
   for (const p of pendingItems(r, a)) open.push(p === "menu" ? "Menú por elegir" : "Actividades por elegir");
+  // Dishes with an option not chosen (eggs or chicken…): one line per dish, with its days
+  if (r.submittedAt) {
+    const byDish = new Map<string, string[]>();
+    for (const x of openDishes(r, a).filter((y) => y.date >= today)) {
+      const opts = openChoices(x.pick).map((g) => g.options.map((o) => o.es).join(" / ")).join("; ");
+      const k = `${MENU_ES[x.pick.dish]?.t || x.pick.dish}: ${opts}`;
+      const hit = byDish.get(k) || [];
+      const d = cap(fmtDate(x.date, true));
+      if (!hit.includes(d)) hit.push(d);
+      byDish.set(k, hit);
+    }
+    for (const [k, v] of Array.from(byDish)) open.push(`Preguntar al huésped · ${k} (${v.join(", ")})`);
+  }
   if (a?.grocery === "yes" && !r.grocery) open.push(`Lista de despensa pendiente (fecha límite ${cap(fmtDate(groceryDeadline(r), true))})`);
   for (const f of r.groceryFamilies || []) if (!f.sentAt) open.push(`Lista de despensa de ${f.name} pendiente`);
   return {

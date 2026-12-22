@@ -5,9 +5,11 @@ import { getSession } from "@/lib/conciergeAuth";
 import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
+import { juiceText } from "@/lib/dishChoices";
+import { EMERGENCY_CONTACT, houseNotes } from "@/lib/houseNotes";
 import PanelTop from "../../PanelTop";
 import PrintButton from "../cuenta/PrintButton";
-import { loadOne, nights, servicesOf } from "../../data";
+import { loadOne, loadVillaSetup, nights, servicesOf } from "../../data";
 import { GROCERY_WHATSAPP, GROCERY_EMAIL } from "@/lib/groceries";
 
 export const dynamic = "force-dynamic";
@@ -231,7 +233,8 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   }
 
   // (6) The guest's questions and extra requests, highlighted (internal version)
-  const isAsk = (seg: string) => /\?/.test(seg) || /\b(plus|also|please|arrange|need|por favor|favor de|además|también|necesit)/i.test(seg);
+  const isNote = (seg: string) => /^(nota|note): /i.test(seg);
+  const isAsk = (seg: string) => isNote(seg) || /\?/.test(seg) || /\b(plus|also|please|arrange|need|por favor|favor de|además|también|necesit)/i.test(seg);
   const DetailText = ({ text }: { text: string }) => {
     if (guestVersion) return <>{text}</>;
     const segs = text.split(" · ");
@@ -240,7 +243,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
         {segs.map((seg, i) => (
           <React.Fragment key={i}>
             {i > 0 && " · "}
-            {isAsk(seg) ? <span className="rounded-sm bg-[#FBEBD3] px-1 font-semibold text-[#8A4B12]">{/\?/.test(seg) ? "Pregunta del huésped: " : "Pedido del huésped: "}{seg}</span> : seg}
+            {isAsk(seg) ? <span className="rounded-sm bg-[#FBEBD3] px-1 font-semibold text-[#8A4B12]">{isNote(seg) ? "Nota del huésped: " : /\?/.test(seg) ? "Pregunta del huésped: " : "Pedido del huésped: "}{seg.replace(/^(nota|note): /i, "")}</span> : seg}
           </React.Fragment>
         ))}
       </>
@@ -279,6 +282,11 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   const H = ({ children }: { children: React.ReactNode }) => (
     <p className="m-0 mb-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-bt-gold-text">{children}</p>
   );
+  const juice = juiceText(a?.juice, es);
+  // House Notes: who to call at night. Our villas: Andrés; other properties: their own contact
+  // (this rental's, or the one last saved for the property), and no line when there is none.
+  const ownContact = mr ? (setup.emergencyPhone ? setup : (await loadVillaSetup(r.villa))?.setup) : null;
+  const emergency = !mr ? EMERGENCY_CONTACT : ownContact?.emergencyPhone ? { name: ownContact.emergencyName || "", phone: ownContact.emergencyPhone } : null;
   const back = `/concierge/${encodeURIComponent(id)}`;
   const updated = capDates(
     new Date().toLocaleString(es ? "es-MX" : "en-US", { timeZone: "America/Bahia_Banderas", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })
@@ -421,7 +429,8 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
             {dayList.length === 0 && <p className="m-0 text-bt-charcoal-light">{t("No activities yet.", "Aún no hay actividades.")}</p>}
             {all.some((x) => x.key.startsWith("breakfast-") && setup.kitchen !== "chef") && (
               <p className="m-0 mb-1.5 text-[10.5px] text-bt-charcoal-light">
-                {t("Breakfasts always include fruit, juice, coffee, granola and yogurt.", "Los desayunos siempre incluyen fruta, jugo, café, granola y yogurt.")}
+                {t(`Breakfasts always include fruit, ${juice || "juice"}, coffee, granola and yogurt.`, `Los desayunos siempre incluyen fruta, ${juice || "jugo"}, café, granola y yogurt.`)}
+                {!guestVersion && !juice && <span className="font-semibold text-[#8A4B12]"> Jugo por definir con el huésped: naranja o verde.</span>}
                 {!guestVersion && occVaries && " Las personas en la villa de cada día se calculan con los vuelos."}
               </p>
             )}
@@ -489,6 +498,17 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
               )}
             </p>
           )}
+          {/* House notes: at the end of every itinerary */}
+          <div className="break-inside-avoid border-t border-bt-sand bg-bt-cream px-5 py-3">
+            <H>{t("House Notes", "Notas de la casa")}</H>
+            <ul className="m-0 list-disc pl-4 text-[11px] marker:text-bt-gold">
+              {houseNotes(mr, emergency).map((x) => (
+                <li key={x.en} className={`py-[2px] ${x.strong ? "font-semibold text-bt-navy" : ""}`}>{t(x.en, x.es)}
+                  {x.call && emergency && <> <a href={`tel:${emergency.phone.replace(/[^\d+]/g, "")}`} className="whitespace-nowrap font-semibold text-bt-navy underline underline-offset-2">{[emergency.name, emergency.phone].filter(Boolean).join(" ")}</a>.</>}
+                </li>
+              ))}
+            </ul>
+          </div>
           <p className="m-0 border-t border-bt-sand px-5 py-2 text-center text-[10px] text-bt-charcoal-light">
             Beyond Traveling Concierge · Punta Mita, Nayarit · concierge@beyondtravelingmx.com
           </p>
