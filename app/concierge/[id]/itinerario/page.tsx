@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
+import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
 import { checkInMoment, checkOutMoment } from "@/lib/checkInOut";
@@ -171,7 +171,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     // Arrival transfer: add the estimated time at the villa
     if (s.key.startsWith("arr-") && a) {
       const f = a.arrivals.find((x) => `arr-${x.id}` === s.key);
-      const w = f ? villaArrivalWindow(f.time) : null;
+      const w = f ? villaArrivalWindow(rideOf(a.arrivals, f, false).landing) : null;
       if (w) detail += t(` · at the villa ~${w.eta}`, ` · a la villa ~${w.eta}`);
     }
     // Included in the rent (breakfasts, meals by the villa's cook): no status, always happening
@@ -243,11 +243,13 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   const isMeal = (k: string) => /^(breakfast|lunch|dinner)-/.test(k);
 
   // (5) Transfers close in time on the same day: possibly one shared ride (internal version)
+  const sameRide = (l: typeof arrs, x: string, y: string, dep: boolean) => { const f = l.find((k) => k.id === x); return !!f && rideOf(l, f, dep).members.some((m) => m.id === y); };
   const shared = new Map<string, string>();
   const pair = (list: { id: string; date: string; time: string; people: number; party: string; airline: string; flight: string; intl: boolean; private?: boolean }[], prefix: string, gap: number, timeOf: (f: (typeof list)[number]) => number | null) => {
     for (const f of list)
       for (const g of list) {
         if (f.id === g.id || f.date !== g.date) continue;
+        if ((prefix === "arr-" ? sameRide(arrs, f.id, g.id, false) : sameRide(deps, f.id, g.id, true))) continue; // the guest already chose one vehicle
         const x = timeOf(f), y = timeOf(g);
         if (x === null || y === null || Math.abs(x - y) > gap) continue;
         const together = f.people + g.people;

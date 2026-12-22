@@ -49,6 +49,14 @@ import {
   summarize,
   itinerary,
   vehicleFor,
+  fitRides,
+  leadOf,
+  rideOf,
+  rideWaits,
+  SHARE_CLOSE,
+  shareOptions,
+  sharedText,
+  waitText,
   MAX_DISHES,
   normalizeAnswers,
   setupOf,
@@ -1261,14 +1269,14 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const depLines: Line[] = [];
     if (a.transport === "yes") {
       a.arrivals.forEach((f) => {
-        const w = villaArrivalWindow(f.time);
+        const w = villaArrivalWindow(rideOf(a.arrivals, f, false).landing);
         arrLines.push({ k: fmtDate(f.date, es), v: `${fl(f)} · ${t("lands", "aterriza")} ${f.time || tbc}`, miss: !f.time, open: t(`Landing time (${fmtDate(f.date, es)})`, `Hora de llegada (${fmtDate(f.date, es)})`) });
-        arrLines.push({ k: t("Transfer", "Traslado"), v: [vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, w ? t(`at the villa ~${w.eta}`, `a la villa ~${w.eta}`) : ""].filter(Boolean).join(" · ") });
+        arrLines.push({ k: t("Transfer", "Traslado"), v: [leadOf(a.arrivals, f, false) ? "" : vehicleName(f.vehicle), sharedText(a.arrivals, f, false, es), `${f.people} ${t("people", "personas")}`, w ? t(`at the villa ~${w.eta}`, `a la villa ~${w.eta}`) : ""].filter(Boolean).join(" · ") });
       });
       a.departures.forEach((f) => {
-        const p = f.private ? null : pickupFor(f.time, f.intl);
+        const p = f.private ? null : rideOf(a.departures, f, true).pickup;
         depLines.push({ k: fmtDate(f.date, es), v: `${fl(f)} · ${t("departs", "sale")} ${f.time || tbc}`, miss: !f.time, open: t(`Departure time (${fmtDate(f.date, es)})`, `Hora de salida (${fmtDate(f.date, es)})`) });
-        depLines.push({ k: t("Transfer", "Traslado"), v: [vehicleName(f.vehicle), p ? t(`pickup ${p}`, `recogida ${p}`) : ""].filter(Boolean).join(" · ") });
+        depLines.push({ k: t("Transfer", "Traslado"), v: [leadOf(a.departures, f, true) ? "" : vehicleName(f.vehicle), sharedText(a.departures, f, true, es), p ? t(`pickup ${p}`, `recogida ${p}`) : ""].filter(Boolean).join(" · ") });
       });
     } else if (a.transport === "no") {
       const o = a.ownArrival;
@@ -1320,12 +1328,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const depRows: FRow[] = [];
     if (a.transport === "yes") {
       a.arrivals.forEach((f) => {
-        const w = villaArrivalWindow(f.time);
-        arrRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: w ? `~${w.eta}` : "", note: noteText(f.note, es) });
+        const w = villaArrivalWindow(rideOf(a.arrivals, f, false).landing);
+        arrRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: [leadOf(a.arrivals, f, false) ? "" : vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, sharedText(a.arrivals, f, false, es)].filter(Boolean).join(" · "), extra: w ? `~${w.eta}` : "", note: noteText(f.note, es) });
       });
       a.departures.forEach((f) => {
-        const p = f.private ? null : pickupFor(f.time, f.intl);
-        depRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: `${vehicleName(f.vehicle)} · ${f.people} ${t("people", "personas")}`, extra: p || "", note: noteText(f.note, es) });
+        const p = f.private ? null : rideOf(a.departures, f, true).pickup;
+        depRows.push({ key: f.id, date: f.date, flight: fl(f), time: f.time, miss: !f.time, transfer: [leadOf(a.departures, f, true) ? "" : vehicleName(f.vehicle), `${f.people} ${t("people", "personas")}`, sharedText(a.departures, f, true, es)].filter(Boolean).join(" · "), extra: p || "", note: noteText(f.note, es) });
       });
     } else if (a.transport === "no" && a.ownMode) {
       const o = a.ownArrival;
@@ -1761,13 +1769,23 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       const key = dep ? "departures" : "arrivals";
       return {
         ...x,
-        [key]: x[key].map((f) => {
+        [key]: fitRides(x[key].map((f) => {
           if (f.id !== id) return f;
           const next = { ...f, ...patch };
           if (patch.people !== undefined && patch.vehicle === undefined) next.vehicle = vehicleFor(next.people);
           return next;
-        }),
+        }), dep),
       };
+    });
+  /** One vehicle for two flights (lead = the earlier one in the list), or back to one each. */
+  const setShare = (dep: boolean, id: string, lead: string | undefined) =>
+    up((x) => {
+      const key = dep ? "departures" : "arrivals";
+      const before = x[key].find((f) => f.id === id);
+      const list = x[key].map((f) => (f.id === id ? { ...f, shareWith: lead, ...(lead ? {} : { vehicle: vehicleFor(f.people) }) } : f));
+      // The vehicle that was shared goes back to the size its people need
+      const freed = lead ? undefined : before?.shareWith;
+      return { ...x, [key]: fitRides(list.map((f) => (f.id === freed ? { ...f, vehicle: vehicleFor(rideOf(list, f, dep).people) } : f)), dep) };
     });
 
   /** Commercial / private switch, shared by transfer flights and own flights. */
@@ -1822,7 +1840,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <div key={f.id} className="arr-card">
             <p className="arr-card-title">{dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`)}</p>
             <p className="arr-p" style={{ margin: 0 }}>
-              {[capDate(fmtDate(f.date, es)), f.private ? t("Private flight", "Vuelo privado") : `${f.airline} ${f.flight}`.trim(), f.time, f.party, `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, vehicleName(f.vehicle), noteText(f.note, es)].filter(Boolean).join(" · ")}
+              {[capDate(fmtDate(f.date, es)), f.private ? t("Private flight", "Vuelo privado") : `${f.airline} ${f.flight}`.trim(), f.time, f.party, `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, leadOf(list, f, dep) ? "" : vehicleName(f.vehicle), sharedText(list, f, dep, es), noteText(f.note, es)].filter(Boolean).join(" · ")}
             </p>
             <Locked k={`${dep ? "dep" : "arr"}-${f.id}`} />
           </div>
@@ -1830,7 +1848,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <div key={f.id} className="arr-card">
             <div className="flex items-center justify-between">
               <p className="arr-card-title">{dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`)}</p>
-              <button type="button" className="arr-link" onClick={() => up((x) => ({ ...x, [dep ? "departures" : "arrivals"]: list.filter((y) => y.id !== f.id) }))}>
+              <button type="button" className="arr-link" onClick={() => up((x) => ({ ...x, [dep ? "departures" : "arrivals"]: fitRides(list.filter((y) => y.id !== f.id), dep) }))}>
                 {t("Remove", "Quitar")}
               </button>
             </div>
@@ -1874,7 +1892,10 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 ))}
               </div>
             )}
-            {dep && pickupFor(f.time, f.intl) && (
+            {dep && pickupFor(f.time, f.intl) && rideOf(list, f, dep).members.length > 1 && (
+              <p className="arr-hint">{t(`We'll pick you all up at about ${rideOf(list, f, dep).pickup}, in time for the first flight.`, `Pasaremos por todos cerca de las ${rideOf(list, f, dep).pickup}, a tiempo para el primer vuelo.`)}</p>
+            )}
+            {dep && pickupFor(f.time, f.intl) && rideOf(list, f, dep).members.length < 2 && (
               <p className="arr-hint">{t(`We'll pick you up at about ${pickupFor(f.time, f.intl)} (${f.intl ? 3 : 2} hours before your flight).`, `Pasaremos por ustedes cerca de las ${pickupFor(f.time, f.intl)} (${f.intl ? 3 : 2} horas antes del vuelo).`)}</p>
             )}
             </>)}
@@ -1883,13 +1904,73 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               <Counter label={t("Car seats", "Sillas de auto")} sub={t("Under 4", "Menores de 4")} value={f.carSeats} onChange={(n) => setFlight(dep, f.id, { carSeats: n })} />
               <Counter label={t("Booster seats", "Elevadores")} sub={t("Ages 4–7", "4 a 7 años")} value={f.boosters} onChange={(n) => setFlight(dep, f.id, { boosters: n })} />
             </div>
+            {(() => {
+              const lead = leadOf(list, f, dep);
+              const options = shareOptions(list, f, dep).filter((x) => x.id === lead?.id || !lockOf(`${dep ? "dep" : "arr"}-${x.id}`));
+              if (!options.length) return null;
+              // How long each group would wait if this flight shared with x
+              const waitsWith = (x: Flight) => { const trial = list.map((y) => (y.id === f.id ? { ...y, shareWith: x.id } : y)); return rideWaits(trial, trial.find((y) => y.id === f.id)!, dep); };
+              return (
+                <div className="arr-who" style={{ paddingBottom: 12, marginTop: 14 }}>
+                  <p className="arr-who-title">
+                    {options.some((x) => waitsWith(x).every((w) => w.mins <= SHARE_CLOSE))
+                      ? dep ? t("These flights leave close together", "Estos vuelos salen casi a la misma hora") : t("These flights land close together", "Estos vuelos llegan casi a la misma hora")
+                      : t("Would you like to share one vehicle?", "¿Quieren compartir un solo vehículo?")}
+                  </p>
+                  <p className="arr-who-sub">
+                    {dep
+                      ? t("Go together and pay for only one vehicle. Everyone leaves the villa in time for the first flight.", "Vayan juntos y paguen un solo vehículo. Todos salen de la villa a tiempo para el primer vuelo.")
+                      : t("Go together and pay for only one vehicle. The driver comes for the last flight, so whoever lands first waits inside the airport.", "Vayan juntos y paguen un solo vehículo. El chofer llega para el último vuelo, así que quienes lleguen primero esperan dentro del aeropuerto.")}
+                  </p>
+                  <div className="arr-chips">
+                    {options.map((x) => {
+                      const on = lead?.id === x.id;
+                      const total = rideOf(list, x, dep).members.filter((m) => m.id !== f.id).reduce((n, m) => n + m.people, 0) + f.people;
+                      const v = VEHICLES.find((k) => k.key === vehicleFor(total))!;
+                      const n = list.findIndex((k) => k.id === x.id) + 1;
+                      const who = x.party.trim() || (dep ? t(`Departure ${n}`, `Salida ${n}`) : t(`Arrival ${n}`, `Llegada ${n}`));
+                      return (
+                        <button key={x.id} type="button" aria-pressed={on} className={`arr-chip${on ? " is-on" : ""}`} onClick={() => setShare(dep, f.id, x.id)}>
+                          {t(`Share one with ${who}`, `Compartir con ${who}`)} · {v.name} · {mxn(v.mxn)}
+                        </button>
+                      );
+                    })}
+                    <button type="button" aria-pressed={!lead} className={`arr-chip${!lead ? " is-on" : ""}`} onClick={() => lead && setShare(dep, f.id, undefined)}>
+                      {t("Our own vehicle", "Vehículo aparte")}
+                    </button>
+                  </div>
+                  {options.flatMap((x) => waitsWith(x).map((w) => {
+                    const n = list.findIndex((k) => k.id === w.flight.id) + 1;
+                    const who = w.flight.party.trim() || (dep ? t(`Departure ${n}`, `Salida ${n}`) : t(`Arrival ${n}`, `Llegada ${n}`));
+                    return (
+                      <p key={`${x.id}-${w.flight.id}`} className="arr-who-sub" style={{ margin: "8px 0 0" }}>
+                        <b>{dep
+                          ? t(`${who} would be at the airport about ${w.text} earlier than needed.`, `${who} llegaría al aeropuerto cerca de ${w.text} antes de lo necesario.`)
+                          : t(`${who} would wait at the airport about ${w.text}.`, `${who} esperaría en el aeropuerto cerca de ${w.text}.`)}</b>
+                      </p>
+                    );
+                  }))}
+                </div>
+              );
+            })()}
+            {leadOf(list, f, dep) ? (
+              <p className="arr-hint">
+                {t("No extra charge here:", "Sin cargo aquí:")} {sharedText(list, f, dep, es)}{dep ? "" : ` · ${waitText(list, f, es)}`}.
+              </p>
+            ) : (<>
+            {rideOf(list, f, dep).members.length > 1 && (
+              <p className="arr-hint" style={{ marginTop: 14 }}>
+                {t("This vehicle is", "Este vehículo va")} {sharedText(list, f, dep, es)}{dep ? "" : ` · ${waitText(list, f, es)}`}.
+              </p>
+            )}
             <Picker
               label={t("Vehicle", "Vehículo")}
               value={f.vehicle}
               placeholder={t("Select", "Elige")}
-              options={VEHICLES.map((v) => ({ value: v.key, label: `${v.name} · ${t("up to", "hasta")} ${v.seats} · ${mxn(v.mxn)}` }))}
+              options={VEHICLES.filter((v) => rideOf(list, f, dep).members.length < 2 || v.seats >= rideOf(list, f, dep).people).map((v) => ({ value: v.key, label: `${v.name} · ${t("up to", "hasta")} ${v.seats} · ${mxn(v.mxn)}` }))}
               onChange={(v) => setFlight(dep, f.id, { vehicle: v as Flight["vehicle"] })}
             />
+            </>)}
             <NoteBox
               label={t("Notes for this transfer (optional)", "Notas para este traslado (opcional)")}
               value={f.note}
