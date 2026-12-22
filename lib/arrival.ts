@@ -239,6 +239,8 @@ export type ArrivalAnswers = {
   chefNotes?: string;
   /** Juice served with every breakfast (JUICES keys in lib/dishChoices.ts), for villas with a cook. */
   juice?: string[];
+  /** A breakfast of their own, the same every morning, not on our menu (villas with a cook). */
+  breakfastRequest?: string;
   /** The group will choose the dishes later (villas with a cook): the guide can be sent without them. */
   menuLater?: boolean;
   /** The group will choose celebrations & activities later. */
@@ -607,12 +609,22 @@ export function menuPending(r: Reservation, a: ArrivalAnswers | null | undefined
   );
 }
 
-/** Breakfasts prepared by the villa's cook: the juice (orange or green) has to be chosen. */
-export function needsJuice(r: Reservation, a: ArrivalAnswers | null | undefined): boolean {
+/** The villa's cook prepares breakfast at least one morning. */
+function cookBreakfasts(r: Reservation, a: ArrivalAnswers | null | undefined): boolean {
   const st = setupOf(r);
   if (!a || !Array.isArray(a.meals) || st.kitchen !== "cook" || !mealOffered(st, a, "breakfast")) return false;
   return a.meals.some((m) => m.breakfast?.on && m.date !== r.checkIn);
 }
+
+export const BREAKFAST_REQUEST_MAX = 1200;
+/** The group's own breakfast for every morning, on one line; "" when they didn't ask for one. */
+export function specialBreakfast(r: Reservation, a: ArrivalAnswers | null | undefined): string {
+  if (typeof a?.breakfastRequest !== "string" || !cookBreakfasts(r, a)) return "";
+  return a.breakfastRequest.trim().replace(/([.,;:])\s*\n+\s*/g, "$1 ").replace(/\s*[\n·|]+\s*/g, ", ").replace(/\s+/g, " ").slice(0, BREAKFAST_REQUEST_MAX);
+}
+
+/** Breakfasts prepared by the villa's cook: the juice (orange or green) has to be chosen (unless they wrote their own breakfast). */
+export const needsJuice = (r: Reservation, a: ArrivalAnswers | null | undefined): boolean => cookBreakfasts(r, a) && !specialBreakfast(r, a);
 
 /** Chosen dishes that still need an option (eggs or chicken…), in date order. */
 export function openDishes(r: Reservation, a: ArrivalAnswers | null | undefined): { date: string; meal: "breakfast" | "lunch" | "dinner"; pick: DishPick }[] {
@@ -806,6 +818,8 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     a.diet.map((x) => `${x.who || "?"}: ${[...x.tags.map((tg) => { const k = DIET_TAGS.find((y) => y.key === tg); return k ? (es ? k.es : k.en) : tg; }), x.notes].filter(Boolean).join(", ")}`)
   );
   const mealLines: string[] = [];
+  const special = specialBreakfast(r, a);
+  if (special) mealLines.push(`${t("Special breakfast, every morning", "Desayuno especial, todas las mañanas")}: ${special}`);
   if (needsJuice(r, a) && juiceText(a.juice)) mealLines.push(`${t("With every breakfast", "Con cada desayuno")}: ${juiceText(a.juice, es)}`);
   const picks = (list: DishPick[]) => list.map((p) => pickText(p, es)).join(", ");
   const st = setupOf(r);

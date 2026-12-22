@@ -25,7 +25,7 @@ import {
   flightLabel,
   BABY_ITEMS,
   normalizeAnswers,
-  pickText, noteText,
+  pickText, noteText, specialBreakfast,
   celebrationTitle,
   slotTime,
   setupOf,
@@ -198,6 +198,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
 
   // Breakfast at the villa (included in the rent): one line per morning with the dishes chosen
   const chef = setup.kitchen === "chef";
+  const special = specialBreakfast(r, a);
   for (const m of normalizeAnswers(a).meals) {
     const b = m.breakfast;
     if (!b.on || m.date === r.checkIn || !mealOffered(setup, a, "breakfast")) continue;
@@ -212,7 +213,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
         ? t("Menu by the chef", "Menú del chef")
         : a.menuLater && !dishes.length
           ? [t("Dishes to be chosen", "Platillos por elegir"), noteText(b.note, ES)].filter(Boolean).join(" · ")
-          : [...dishes, ...(noteText(b.note, ES) ? [noteText(b.note, ES)] : []), t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
+          : [...dishes, ...(noteText(b.note, ES) ? [noteText(b.note, ES)] : []), special ? t("special breakfast (the same every morning)", "desayuno especial (el mismo todas las mañanas)") : t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
       when: `${d(m.date)} · ${b.time}`,
       sortDate: m.date,
       cost: null,
