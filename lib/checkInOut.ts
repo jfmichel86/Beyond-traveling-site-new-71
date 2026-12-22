@@ -3,7 +3,7 @@
 //  · Check-in: when the main guest is expected at the villa (landing + 1 h 30, or the time they said if they drive).
 //  · Check-out: 1 hour before their transfer picks them up, or before they leave the villa — but on the last day never
 //    after the property's check-out time (11:00 am), unless a late check-out is confirmed.
-import { addDays, fmtTime, parseTime, setupOf, VILLA_ARRIVAL_AFTER_LANDING, type ArrivalAnswers, type Reservation } from "@/lib/arrival";
+import { addDays, fmtTime, parseTime, rideOf, setupOf, VILLA_ARRIVAL_AFTER_LANDING, type ArrivalAnswers, type Reservation } from "@/lib/arrival";
 
 /** time "" = still to be confirmed · party = the main guest's flight, only when there are several */
 export type StayMoment = { date: string; time: string; party: string };
@@ -32,7 +32,7 @@ export function checkInMoment(r: Reservation, a: ArrivalAnswers | null | undefin
   let date = r.checkIn, mins: number | null = null, party = "";
   if (a?.transport === "yes") {
     const f = mainGuestOf(a.arrivals, mainName(r, a), a.mainArrival);
-    const t = f ? parseTime(f.time) : null;
+    const t = f && parseTime(f.time) !== null ? parseTime(rideOf(a.arrivals, f, false).landing) : null; // a shared van waits for its last flight
     if (f && a.arrivals.length > 1) party = f.party;
     // A flight before the stay starts doesn't tell when they get to the villa
     if (f && (f.date || r.checkIn) >= r.checkIn) { date = f.date || r.checkIn; mins = t === null ? null : t + VILLA_ARRIVAL_AFTER_LANDING; }
@@ -63,7 +63,8 @@ export function checkOutMoment(r: Reservation, a: ArrivalAnswers | null | undefi
     if (a.departures.length > 1) party = f.party;
     if (f.date && f.date > r.checkOut) return at(r.checkOut, limit, party); // flies another day: leaves the villa at check-out time
     date = f.date || r.checkOut;
-    out = leaves(f);
+    const ride = rideOf(a.departures, f, true);
+    out = ride.members.length > 1 ? parseTime(ride.pickup) : leaves(f);
   } else if (a?.transport === "no" && a.ownMode) {
     const o = a.ownDeparture;
     if (o.date && o.date > r.checkOut) return at(r.checkOut, limit);

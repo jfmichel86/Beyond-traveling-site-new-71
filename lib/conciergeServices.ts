@@ -16,7 +16,6 @@ import {
   GROCERY_FEE,
   VAT_PCT,
   fmtDate,
-  pickupFor,
   accessFeeUsd,
   groupCounts,
   addDays,
@@ -25,7 +24,7 @@ import {
   flightLabel,
   BABY_ITEMS,
   normalizeAnswers,
-  pickText, noteText, specialBreakfast,
+  leadOf, rideOf, sharedText, waitText, pickText, noteText, specialBreakfast,
   celebrationTitle,
   slotTime,
   setupOf,
@@ -142,28 +141,32 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
   // Transfers
   if (a.transport === "yes") {
     for (const f of a.arrivals) {
+      const lead = leadOf(a.arrivals, f, false); // rides in another flight's vehicle: charged there
+      const share = sharedText(a.arrivals, f, false, ES);
       const v = VEHICLES.find((x) => x.key === f.vehicle);
       add({
         key: `arr-${f.id}`,
         name: t("Arrival transfer", "Traslado de llegada"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
+        detail: [lead ? t("Shared vehicle", "Vehículo compartido") : vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, share, waitText(a.arrivals, f, ES), f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
         when: `${d(f.date)} · ${t("lands", "aterriza")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`,
         sortDate: f.date,
-        cost: v ? v.mxn : null,
-        charge: true,
+        cost: lead ? null : v ? v.mxn : null,
+        charge: !lead,
       });
     }
     for (const f of a.departures) {
+      const lead = leadOf(a.departures, f, true);
+      const share = sharedText(a.departures, f, true, ES);
       const v = VEHICLES.find((x) => x.key === f.vehicle);
-      const pickup = f.private ? null : pickupFor(f.time, f.intl);
+      const pickup = f.private ? null : rideOf(a.departures, f, true).pickup;
       add({
         key: `dep-${f.id}`,
         name: t("Departure transfer", "Traslado de salida"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
+        detail: [lead ? t("Shared vehicle", "Vehículo compartido") : vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, share, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
         when: `${d(f.date)}${pickup ? ` · ${t("pickup", "recoger")} ${pickup}` : ""}`,
         sortDate: f.date,
-        cost: v ? v.mxn : null,
-        charge: true,
+        cost: lead ? null : v ? v.mxn : null,
+        charge: !lead,
       });
     }
   }
@@ -321,6 +324,17 @@ export const depositOf = (s: Pick<ConciergeService, "cost" | "depositAmount">) =
   s.depositAmount ?? (s.cost ? Math.round((s.cost * DEPOSIT_PCT) / 100) : 0);
 export const DEPOSIT_LABEL: Record<string, string> = { requested: "Depósito pedido", accepted: "Aceptó · por pagar", paid: "Depósito recibido" };
 
+/** A transfer whose vehicle changed (another size, or now shared): its price follows, unless the concierge wrote their own. */
+function transferPrice(old: ConciergeService, f: Draft): Partial<ConciergeService> {
+  if (!/^(arr|dep)-/.test(f.key)) return {};
+  const vehicle = (x: string) => x.split(" · ")[0];
+  if (vehicle(old.detail) === vehicle(f.detail)) return {};
+  const listPrice = VEHICLES.some((v) => v.mxn === old.cost);
+  if (!f.charge) return { charge: false, cost: listPrice ? null : old.cost };
+  if (vehicle(old.detail) === "Vehículo compartido") return { charge: true, cost: old.cost ?? f.cost };
+  return listPrice ? { cost: f.cost } : {};
+}
+
 export function mergeServices(existing: ConciergeService[], fresh: Draft[], opts: { markChanges?: boolean } = {}): ConciergeService[] {
   const today = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10); // Punta Mita date
   const mark = !!opts.markChanges && existing.some((s) => s.source !== "manual");
@@ -343,7 +357,7 @@ export function mergeServices(existing: ConciergeService[], fresh: Draft[], opts
     if (old) {
       const changed = mark && (old.detail !== f.detail || old.when !== f.when || old.name !== f.name);
       out.push({
-        ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false,
+        ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false, ...transferPrice(old, f),
         ...(changed ? { guestChangedAt: today, guestChangeKind: old.guestChangeKind === "added" ? ("added" as const) : ("changed" as const) } : {}),
       });
     }

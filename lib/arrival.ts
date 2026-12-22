@@ -95,6 +95,8 @@ export type Flight = {
   boosters: number;
   /** Private plane: no airline or flight number (often known only that day); time is approximate. */
   private?: boolean;
+  /** Rides in the same vehicle as this other flight (its id), when they land (or are picked up) close together. See rideOf. */
+  shareWith?: string;
   /** Anything for the driver or the way, e.g. "Stop at Costco". */
   note?: string;
 };
@@ -390,6 +392,90 @@ export const pickupFor = (flightTime: string, intl = true) => {
   const t = parseTime(flightTime);
   return t === null ? "" : fmtTime(t - (intl ? 180 : 120));
 };
+
+// ── Shared rides: several flights of the same day in one vehicle ──
+// It's the guest's choice, however long the wait (Francisco). The driver comes for the LAST flight: whoever lands
+// earlier waits in the airport, not in the vehicle. On the way out everyone leaves in time for the first flight.
+/** Up to this many minutes apart we say the flights are close together; further apart it can still be shared. */
+export const SHARE_CLOSE = 60;
+const MAX_SEATS = VEHICLES[VEHICLES.length - 1].seats;
+/** Landing time of an arrival, or pickup time of a departure, in minutes; null when unknown. */
+const rideMins = (f: Flight, dep: boolean): number | null => {
+  const t = parseTime(f.time);
+  if (t === null || !dep) return t;
+  return f.private ? null : t - (f.intl ? 180 : 120);
+};
+const canRide = (x: Flight, y: Flight, dep: boolean) => {
+  const p = rideMins(x, dep), q = rideMins(y, dep);
+  return !!x.date && x.date === y.date && p !== null && q !== null;
+};
+/** The flight whose vehicle this one shares (always listed before it), or null when it has its own.
+ *  A share that no longer works (another day, or a time erased) doesn't count. */
+export function leadOf(list: Flight[], f: Flight, dep: boolean): Flight | null {
+  if (!f.shareWith) return null;
+  const at = list.findIndex((x) => x.id === f.id), i = list.findIndex((x) => x.id === f.shareWith);
+  if (i < 0 || at < 0 || i >= at || leadOf(list, list[i], dep) || !canRide(list[i], f, dep)) return null;
+  return list[i];
+}
+export type Ride = { lead: Flight; members: Flight[]; people: number; /** last landing, "" unknown */ landing: string; /** first pickup, "" unknown */ pickup: string };
+/** Everyone in the same vehicle as this flight. */
+export function rideOf(list: Flight[], f: Flight, dep: boolean): Ride {
+  const lead = leadOf(list, f, dep) || f;
+  const members = [lead, ...list.filter((x) => x.id !== lead.id && leadOf(list, x, dep)?.id === lead.id)];
+  const mins = members.map((x) => rideMins(x, dep)).filter((x): x is number => x !== null);
+  return {
+    lead,
+    members,
+    people: members.reduce((n, x) => n + (x.people || 0), 0),
+    landing: !dep ? (mins.length ? fmtTime(Math.max(...mins)) : lead.time) : "",
+    pickup: dep && mins.length ? fmtTime(Math.min(...mins)) : "",
+  };
+}
+/** Earlier flights in the list whose vehicle this one could share. */
+export function shareOptions(list: Flight[], f: Flight, dep: boolean): Flight[] {
+  if (rideOf(list, f, dep).lead.id === f.id && rideOf(list, f, dep).members.length > 1) return []; // others already ride with it
+  const at = list.findIndex((x) => x.id === f.id);
+  return list.slice(0, Math.max(0, at)).filter((x) => {
+    if (leadOf(list, x, dep) || !canRide(x, f, dep)) return false;
+    const others = rideOf(list, x, dep).members.filter((m) => m.id !== f.id).reduce((n, m) => n + m.people, 0);
+    return others + f.people <= MAX_SEATS;
+  });
+}
+/** Makes sure every shared vehicle has a seat for everyone in it. */
+export const fitRides = (list: Flight[], dep: boolean): Flight[] =>
+  list.map((f) => {
+    const ride = rideOf(list, f, dep);
+    if (ride.lead.id !== f.id || ride.members.length < 2) return f;
+    const seats = VEHICLES.find((v) => v.key === f.vehicle)?.seats ?? 0;
+    return seats >= ride.people ? f : { ...f, vehicle: vehicleFor(ride.people) };
+  });
+/** "shared with Johnson: 11 people in total" for the flight's transfer lines; "" when it doesn't share. */
+export function sharedText(list: Flight[], f: Flight, dep: boolean, es = false): string {
+  const ride = rideOf(list, f, dep);
+  if (ride.members.length < 2) return "";
+  const others = ride.members.filter((x) => x.id !== f.id).map((x) => x.party.trim() || flightLabel(x, es)).join(" + ");
+  return es ? `compartido con ${others}: ${ride.people} personas en total` : `shared with ${others}: ${ride.people} people in total`;
+}
+const hm = (m: number) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} h` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ");
+/** Extra time each group of the ride spends at the airport: until the last landing, or from being taken early to their flight. */
+export function rideWaits(list: Flight[], f: Flight, dep: boolean): { flight: Flight; mins: number; text: string }[] {
+  const ride = rideOf(list, f, dep);
+  const mins = ride.members.map((x) => rideMins(x, dep));
+  if (ride.members.length < 2 || mins.some((x) => x === null)) return [];
+  const last = Math.max(...(mins as number[])), first = Math.min(...(mins as number[]));
+  return ride.members
+    .map((flight, i) => { const m = dep ? mins[i]! - first : last - mins[i]!; return { flight, mins: m, text: hm(m) }; })
+    .filter((x) => x.mins > 0);
+}
+/** "driver arrives for the 4:05 pm flight, they wait at the airport about 2 h 45 min" for shared arrivals; "" otherwise. */
+export function waitText(list: Flight[], f: Flight, es = false): string {
+  const ride = rideOf(list, f, false);
+  if (ride.members.length < 2 || !ride.landing) return "";
+  const w = rideWaits(list, f, false).find((x) => x.flight.id === f.id);
+  return es
+    ? `el chofer llega para el vuelo de las ${ride.landing}${w ? `, esperan en el aeropuerto cerca de ${w.text}` : ""}`
+    : `the driver comes for the ${ride.landing} flight${w ? `, they wait at the airport about ${w.text}` : ""}`;
+}
 
 /** About 1 h 30 from landing at PVR to the villa (immigration, bags, drive). */
 export const VILLA_ARRIVAL_AFTER_LANDING = 90;
@@ -777,9 +863,11 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
         f.carSeats ? `${f.carSeats} ${t("car seat(s)", "silla(s) para auto")}` : "",
         f.boosters ? `${f.boosters} ${t("booster(s)", "booster(s)")}` : "",
       ].filter(Boolean).join(", ");
-      const pickup = f.private ? null : pickupFor(f.time, f.intl);
+      const ride = rideOf(list, f, departure);
+      const pickup = f.private ? null : ride.pickup;
+      const own = ride.lead.id === f.id;
       return (
-        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.time ? (f.private ? "~" : `${t("at", "a las")} `) + f.time : t("· time to be confirmed", "· hora por confirmar")} · ${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")} · ${vehicleName(f.vehicle)}` +
+        `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.time ? (f.private ? "~" : `${t("at", "a las")} `) + f.time : t("· time to be confirmed", "· hora por confirmar")} · ${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")} · ${[own ? vehicleName(f.vehicle) : "", sharedText(list, f, departure, es), departure ? "" : waitText(list, f, es)].filter(Boolean).join(" · ")}` +
         (departure && !f.private ? ` · ${kind(f.intl)}${pickup ? ` · ${t("pickup", "recogida")} ${pickup}` : ""}` : "") +
         (extras ? ` · ${extras}` : "") +
         (cleanNote(f.note) ? ` · ${noteText(f.note, es)}` : "")
