@@ -25,7 +25,7 @@ import {
   flightLabel,
   BABY_ITEMS,
   normalizeAnswers,
-  pickText,
+  pickText, noteText,
   celebrationTitle,
   slotTime,
   setupOf,
@@ -146,7 +146,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `arr-${f.id}`,
         name: t("Arrival transfer", "Traslado de llegada"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
         when: `${d(f.date)} · ${t("lands", "aterriza")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
@@ -159,7 +159,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `dep-${f.id}`,
         name: t("Departure transfer", "Traslado de salida"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
         when: `${d(f.date)}${pickup ? ` · ${t("pickup", "recoger")} ${pickup}` : ""}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
@@ -211,8 +211,8 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       detail: chef
         ? t("Menu by the chef", "Menú del chef")
         : a.menuLater && !dishes.length
-          ? t("Dishes to be chosen", "Platillos por elegir")
-          : [...dishes, t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
+          ? [t("Dishes to be chosen", "Platillos por elegir"), noteText(b.note, ES)].filter(Boolean).join(" · ")
+          : [...dishes, ...(noteText(b.note, ES) ? [noteText(b.note, ES)] : []), t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
       when: `${d(m.date)} · ${b.time}`,
       sortDate: m.date,
       cost: null,
@@ -229,7 +229,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       const included = mealIncluded(setup, meal);
       const dishes = chef
         ? t("Menu by the chef", "Menú del chef")
-        : x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir");
+        : [x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir"), noteText(x.note, ES)].filter(Boolean).join(" · ");
       add({
         key: `${meal}-${m.date}`,
         name: meal === "lunch" ? t("Lunch at the villa", "Comida en la villa") : t("Dinner at the villa", "Cena en la villa"),
