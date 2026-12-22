@@ -224,6 +224,9 @@ export type ArrivalAnswers = {
   ownMode: "" | "flight" | "car";
   arrivals: Flight[];
   departures: Flight[];
+  /** With several flights: id of the one the main guest is on (check-in and check-out follow it, see lib/checkInOut.ts). */
+  mainArrival?: string;
+  mainDeparture?: string;
   ownArrival: OwnFlight;
   ownDeparture: OwnFlight;
   lateCheckout: { want: boolean; time: string };
