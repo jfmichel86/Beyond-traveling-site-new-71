@@ -5,6 +5,7 @@ import { getSession } from "@/lib/conciergeAuth";
 import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
+import { checkInMoment, checkOutMoment } from "@/lib/checkInOut";
 import { juiceText } from "@/lib/dishChoices";
 import { EMERGENCY_CONTACT, houseNotes } from "@/lib/houseNotes";
 import PanelTop from "../../PanelTop";
@@ -119,17 +120,13 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   };
   const flightName = (f: { airline: string; flight: string; private?: boolean }) => (f.private ? t("private flight", "vuelo privado") : `${f.airline} ${f.flight}`.trim());
 
-  // Arrival: always the first line of the arrival day
+  // Arrival (by car: told in the check-in line, at the same time)
+  let byCar = "";
   if (a?.transport === "no") {
     const o = a.ownArrival;
     if (a.ownMode === "car") {
       const w = carArrivalWindow(o.time);
-      push(o.date || r.checkIn, {
-        key: "arrival-own",
-        time: o.time,
-        title: t("Arrival at the villa (by car)", "Llegada a la villa (en auto)"),
-        detail: w ? t(`Your concierge waits for you ${w.from}–${w.to}`, `Tu concierge te espera de ${w.from} a ${w.to}`) : "",
-      });
+      byCar = [t("arriving by car", "llegan en auto"), w ? t(`your concierge waits for you ${w.from}–${w.to}`, `tu concierge te espera de ${w.from} a ${w.to}`) : ""].filter(Boolean).join(" · ");
     } else if (a.ownMode === "flight") {
       const w = villaArrivalWindow(o.time);
       push(o.date || r.checkIn, {
@@ -180,6 +177,38 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     // Included in the rent (breakfasts, meals by the villa's cook): no status, always happening
     const included = includedInRent(s);
     push(iso, { key: s.key, time: fixTimes(time), timeLabel, title: pick(s, "name"), detail, status: included ? undefined : s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
+  }
+  // Check-in and check-out: in every itinerary (lib/checkInOut.ts)
+  {
+    // Without flights in the guide, use the transfers the concierge added by hand
+    const byHand = (iso: string, re: RegExp) => {
+      if (a?.transport === "yes" || (a?.transport === "no" && a.ownMode)) return [];
+      return (days.get(iso) || []).filter((x) => !x.off && re.test(x.title) && /traslado|transfer/i.test(x.title)).flatMap((x) => { const mins = parseTime(x.time); return mins === null ? [] : [{ mins, party: `${x.detail} ${x.note || ""}` }]; });
+    };
+    const lateOk = all.some((s) => s.key === "late-checkout" && s.status === "confirmed");
+    const cin = checkInMoment(r, a, byHand(r.checkIn, /llegada|arrival/i));
+    const cout = checkOutMoment(r, a, lateOk, byHand(r.checkOut, /salida|departure/i));
+    const tbc = t("time to be confirmed", "hora por confirmar");
+    push(cin.date, {
+      key: "checkin",
+      time: cin.time,
+      timeLabel: cin.time ? t("estimated", "estimada") : undefined,
+      title: "Check-in",
+      detail: [
+        cin.time ? "" : tbc,
+        t("Walkthrough of the villa", "Recorrido por la villa"),
+        mr ? "" : t("Welcome with margaritas, lemonade, guacamole and pico de gallo", "Bienvenida con margaritas, limonada, guacamole y pico de gallo"),
+        byCar,
+        cin.party ? t(`main guest's arrival (${cin.party})`, `llegada del huésped principal (${cin.party})`) : "",
+        cin.early ? t(`the villa is ready from ${setup.checkInTime}`, `la villa está lista a partir de las ${setup.checkInTime}`) : "",
+      ].filter(Boolean).join(" · "),
+    });
+    push(cout.date, {
+      key: "checkout",
+      time: cout.time,
+      title: "Check-out",
+      detail: [cout.time ? "" : tbc, t("Review of the final bill and walkthrough of the villa with your concierge", "Revisión de la cuenta final y recorrido por la villa con tu concierge"), cout.party ? t(`main guest's departure (${cout.party})`, `salida del huésped principal (${cout.party})`) : ""].filter(Boolean).join(" · "),
+    });
   }
   // Own arrival/departure rows: same tidy text
   for (const rows of days.values()) for (const row of rows) if (row.key.endsWith("-own")) { row.time = fixTimes(row.time); row.detail = tidy(row.detail); }
@@ -251,7 +280,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   };
 
   // By time; an arrival without a time still goes first on its day
-  const order = (row: Row) => parseTime(row.time) ?? (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : 2000);
+  const order = (row: Row) => parseTime(row.time) ?? (row.key === "checkin" ? -0.5 : row.key === "checkout" ? 1999 : null) ?? (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : 2000);
   const dayList = [...days.entries()]
     .sort(([x], [y]) => (x || "9999").localeCompare(y || "9999"))
     .map(([iso, rows]) => [iso, rows.sort((p, q) => order(p) - order(q))] as const);

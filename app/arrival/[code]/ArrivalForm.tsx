@@ -72,6 +72,7 @@ import {
 } from "@/lib/arrival";
 import Image from "next/image";
 import { servicesFromAnswers } from "@/lib/conciergeServices";
+import { mainGuestOf } from "@/lib/checkInOut";
 import { DISH_CHOICES, JUICES, choicesText, chosenName, juiceText, openChoices } from "@/lib/dishChoices";
 import "@/app/properties/villa.css";
 import "@/app/groceries/groceries.css";
@@ -1799,8 +1800,24 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
   const flightCards = (dep: boolean) => {
     const list = dep ? a.departures : a.arrivals;
+    // Several flights: which one the main guest is on (check-in and check-out follow it)
+    const mainId = list.length > 1 ? mainGuestOf(list, a.main.name || r.guestName, dep ? a.mainDeparture : a.mainArrival)?.id : "";
+    const mainName = a.main.name.trim() || r.guestName;
     return (
       <div className="space-y-5">
+        {list.length > 1 && (
+          <div className="arr-who" style={{ paddingBottom: 12 }}>
+            <p className="arr-who-title">{dep ? t(`Which flight is ${mainName} leaving on?`, `¿En qué vuelo se va ${mainName}?`) : t(`Which flight is ${mainName} arriving on?`, `¿En qué vuelo llega ${mainName}?`)}</p>
+            <p className="arr-who-sub">{dep ? t("We plan the check-out around the main guest.", "Planeamos el check-out según el huésped principal.") : t("We plan the check-in and welcome around the main guest.", "Planeamos el check-in y la bienvenida según el huésped principal.")}</p>
+            <div className="arr-chips">
+              {list.map((f, i) => (
+                <button key={f.id} type="button" aria-pressed={f.id === mainId} className={`arr-chip${f.id === mainId ? " is-on" : ""}`} onClick={() => up((x) => ({ ...x, [dep ? "mainDeparture" : "mainArrival"]: f.id }))}>
+                  {[dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`), f.party].filter(Boolean).join(" · ")}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {list.map((f, i) => lockOf(`${dep ? "dep" : "arr"}-${f.id}`) ? (
           <div key={f.id} className="arr-card">
             <p className="arr-card-title">{dep ? t(`Departure ${i + 1}`, `Salida ${i + 1}`) : t(`Arrival ${i + 1}`, `Llegada ${i + 1}`)}</p>
