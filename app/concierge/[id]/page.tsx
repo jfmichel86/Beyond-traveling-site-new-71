@@ -74,6 +74,7 @@ export default async function ReservationPage({ params }: { params: { id: string
         guest={a?.main.name || r.guestName}
         villa={r.villa}
         checkIn={r.checkIn}
+        checkOut={r.checkOut}
         dates={`${fmtDate(r.checkIn, true)} → ${fmtDate(r.checkOut, true, true)} · ${nights(r.checkIn, r.checkOut)} noches${people ? ` · ${people}` : ""}`}
         contact={[a?.main.phone || r.phone || "", a?.main.email || r.email || ""].filter(Boolean)}
         arrival={arrivalLine(r)}

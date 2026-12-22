@@ -2,8 +2,10 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
-import { STATUS_LABEL, STATUS_ORDER, STATUS_STYLE, isOff, type ServiceStatus } from "@/lib/conciergeServices";
+import { STATUS_LABEL, STATUS_ORDER, STATUS_STYLE, isOff, asksBooking, isBookable, setBooking, clearBooking, type ConciergeService, type ServiceStatus } from "@/lib/conciergeServices";
 import StatusSelect from "../StatusSelect";
+import BookingPicker, { BookingCell } from "../BookingPicker";
+import { parseTime } from "@/lib/arrival";
 import { CATEGORIES, type ServiceCategory } from "@/lib/serviceCategories";
 
 export type BoardItem = {
@@ -13,6 +15,7 @@ export type BoardItem = {
   villa: string;
   people: string;
   stay: string;
+  checkIn: string;
   checkOut: string;
   key: string;
   name: string;
@@ -23,7 +26,7 @@ export type BoardItem = {
   notes: string;
   category: ServiceCategory;
   categoryLabel: string;
-};
+} & Pick<ConciergeService, "source" | "asked" | "setDate" | "setTime" | "guestWhen" | "guestSortDate" | "cart">;
 
 type Range = "today" | "7" | "30" | "all";
 type StatusFilter = "all" | "open" | ServiceStatus;
@@ -37,6 +40,9 @@ const dayTitle = (d: string) => {
 };
 /** "sáb 19 de dic · aterriza 12:26 pm" → "aterriza 12:26 pm" (the date is already in the day title) */
 const timeOf = (when: string) => when.replace(/^\s*[a-záéíóú]{2,4}\.?,?\s+\d{1,2}(\s+de)?\s+[a-záéíóú]{3,}\.?\s*·?\s*/i, "").trim();
+
+/** Minutes of the time in the text, to sort the day (without a time, last). */
+const minsOf = (when: string) => parseTime(/\d{1,2}(:\d{2})?\s*[ap]\.?\s*m\.?/i.exec(when)?.[0] || "") ?? 2000;
 
 const STATUS_OPTIONS: { value: StatusFilter; label: string; dot?: string }[] = [
   { value: "all", label: "Todos" },
@@ -122,7 +128,7 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
       .filter((x) => cat === "all" || x.category === cat)
       .filter((x) => status === "all" || (status === "open" ? x.status === "pending" || x.status === "requested" : x.status === status))
       .filter((x) => !term || `${x.guest} ${x.villa} ${x.bookingId} ${x.name} ${x.detail}`.toLowerCase().includes(term))
-      .sort((a, b) => a.date.localeCompare(b.date) || timeOf(a.when).localeCompare(timeOf(b.when)) || a.guest.localeCompare(b.guest));
+      .sort((a, b) => a.date.localeCompare(b.date) || minsOf(a.when) - minsOf(b.when) || a.guest.localeCompare(b.guest));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, cat, range, status, q]);
 
@@ -133,8 +139,18 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
   }, [shown]);
 
   const idOf = (x: BoardItem) => `${x.id}|${x.key}`;
-  const save = async (x: BoardItem, change: { status?: ServiceStatus; notes?: string }) => {
-    setItems((list) => list.map((y) => (idOf(y) === idOf(x) ? { ...y, ...change } : y)));
+  const [bookingId, setBookingId] = useState("");
+  const bookingOf = items.find((x) => idOf(x) === bookingId);
+  const save = async (x: BoardItem, change: { status?: ServiceStatus; notes?: string; booking?: { date: string; time: string } | null }) => {
+    const { booking, ...rest } = change;
+    // The board calls the day "date"; the services call it "sortDate"
+    const withBooking = (y: BoardItem): BoardItem => {
+      if (booking === undefined) return y;
+      const s = { ...y, sortDate: y.date };
+      const { sortDate, ...z } = booking ? setBooking(s, booking.date, booking.time) : clearBooking(s);
+      return { ...z, date: sortDate };
+    };
+    setItems((list) => list.map((y) => (idOf(y) === idOf(x) ? { ...withBooking(y), ...rest } : y)));
     if (demo) return;
     setSaving((s) => ({ ...s, [idOf(x)]: "saving" }));
     try {
@@ -224,7 +240,7 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
 
       {/* List */}
       <div className="border border-bt-sand bg-white print:border-0">
-        <div className="hidden grid-cols-[120px_1.25fr_2fr_120px_1.3fr_28px] gap-4 bg-bt-cream px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-bt-charcoal-light lg:grid print:grid print:grid-cols-[90px_1.2fr_2.2fr_1.2fr] print:px-0 print:text-[9px]">
+        <div className="hidden grid-cols-[160px_1.25fr_2fr_120px_1.3fr_28px] gap-4 bg-bt-cream px-5 py-2.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-bt-charcoal-light lg:grid print:grid print:grid-cols-[90px_1.2fr_2.2fr_1.2fr] print:px-0 print:text-[9px]">
           <span>Hora</span><span>Huésped</span><span>Servicio y detalle</span><span className="print:hidden">Estado</span><span className={printNotes ? "" : "print:hidden"}>Notas</span><span className="print:hidden" />
         </div>
         {days.length === 0 && <p className="px-6 py-8 text-[15px] text-bt-charcoal-light">No hay servicios de este tipo en estas fechas.</p>}
@@ -236,8 +252,12 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
             {list.map((x) => {
               const st = saving[idOf(x)];
               return (
-                <div key={idOf(x)} className="grid grid-cols-1 gap-2 border-t border-bt-sand/70 px-5 py-3 text-[13.5px] lg:grid-cols-[120px_1.25fr_2fr_120px_1.3fr_28px] lg:items-start lg:gap-4 print:grid print:grid-cols-[90px_1.2fr_2.2fr_1.2fr] print:gap-3 print:px-0 print:py-1.5 print:text-[10.5px]">
-                  <span className="text-bt-charcoal">{timeOf(x.when) || "—"}</span>
+                <div key={idOf(x)} className="grid grid-cols-1 gap-2 border-t border-bt-sand/70 px-5 py-3 text-[13.5px] lg:grid-cols-[160px_1.25fr_2fr_120px_1.3fr_28px] lg:items-start lg:gap-4 print:grid print:grid-cols-[90px_1.2fr_2.2fr_1.2fr] print:gap-3 print:px-0 print:py-1.5 print:text-[10.5px]">
+                  {isBookable(x) ? (
+                    <BookingCell s={x} onOpen={() => setBookingId(idOf(x))} />
+                  ) : (
+                    <span className="text-bt-charcoal">{timeOf(x.when) || "—"}</span>
+                  )}
                   <span className="flex flex-col">
                     <Link href={`/concierge/${encodeURIComponent(x.id)}`} className="font-semibold text-bt-navy no-underline hover:underline">{x.guest}</Link>
                     <span className="text-[12px] text-bt-charcoal-light print:text-[9.5px]">{[x.villa, x.people, x.bookingId].filter(Boolean).join(" · ")}</span>
@@ -248,7 +268,7 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
                     {cat === "all" && <span className="text-[11px] uppercase tracking-[0.1em] text-bt-gold-text print:hidden">{x.categoryLabel}</span>}
                   </span>
                   <span className="print:hidden">
-                    <StatusSelect label={`Estado de ${x.name} · ${x.guest}`} value={x.status} onChange={(v) => save(x, { status: v })} />
+                    <StatusSelect label={`Estado de ${x.name} · ${x.guest}`} value={x.status} onChange={(v) => { save(x, { status: v }); if (v === "confirmed" && asksBooking(x)) setBookingId(idOf(x)); }} />
                   </span>
                   <span className={printNotes ? "" : "print:hidden"}>
                     <input
@@ -269,6 +289,18 @@ export default function ServicesBoard({ items: initial, demo }: { items: BoardIt
           </div>
         ))}
       </div>
+      {bookingOf && (
+        <BookingPicker
+          key={bookingId}
+          s={bookingOf}
+          subtitle={[bookingOf.guest, bookingOf.villa, bookingOf.detail !== "—" ? bookingOf.detail : ""].filter(Boolean).join(" · ")}
+          checkIn={bookingOf.checkIn}
+          checkOut={bookingOf.checkOut}
+          onClose={() => setBookingId("")}
+          onClear={() => { save(bookingOf, { booking: null }); setBookingId(""); }}
+          onSave={(date, time, confirm) => { save(bookingOf, { booking: { date, time }, ...(confirm ? { status: "confirmed" as const } : {}) }); setBookingId(""); }}
+        />
+      )}
       <p className="m-0 text-[12px] text-bt-charcoal-light print:hidden">
         El PDF no incluye correos ni teléfonos de los huéspedes, ni costos. Los cambios de estado y notas se guardan en la renta.
       </p>

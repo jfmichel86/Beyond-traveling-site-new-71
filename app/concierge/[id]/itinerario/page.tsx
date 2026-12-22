@@ -152,7 +152,8 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     });
   }
   for (const s of dated) {
-    const iso = s.sortDate || "";
+    // An activity for "any day" (or without days) goes under "Fecha por confirmar" until the concierge books it
+    const iso = !s.setDate && s.key.startsWith("act-") && s.asked && !s.asked.length ? "" : s.sortDate || "";
     // "sáb 19 dic · aterriza 3:45 pm" → time 3:45 pm (label "aterriza" dropped, "recoger" kept under the time)
     let when = capDates(pick(s, "when"));
     // Leading date ("sáb, 19 de dic", "sáb 19 dic", "Sat, Dec 19"): already shown in the day title

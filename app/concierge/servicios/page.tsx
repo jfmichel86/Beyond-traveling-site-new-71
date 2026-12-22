@@ -1,5 +1,5 @@
 import React from "react";
-import { includedInRent as isIncluded } from "@/lib/conciergeServices";
+import { includedInRent as isIncluded, nextDate } from "@/lib/conciergeServices";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
 import { fmtDate } from "@/lib/arrival";
@@ -27,6 +27,7 @@ export default async function ServicesPage() {
   // No supplier to book: included in the rent, or the late check-out request
   const includedInRent = (s: { key: string; charge: boolean }) => isIncluded(s) || s.key === "late-checkout";
 
+  const today = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10); // Punta Mita date
   const items: BoardItem[] = all.flatMap((r) => {
     const guest = r.answers?.main.name || r.guestName;
     const people = r.answers ? r.answers.people.filter((p) => p.name.trim()).length : 0;
@@ -40,12 +41,20 @@ export default async function ServicesPage() {
         villa: r.villa,
         people: people ? `${people} huéspedes` : peopleText(r),
         stay: `${fmtDate(r.checkIn, true)} → ${fmtDate(r.checkOut, true)}`,
+        checkIn: r.checkIn,
         checkOut: r.checkOut,
+        source: s.source,
+        asked: s.asked,
+        setDate: s.setDate,
+        setTime: s.setTime,
+        guestWhen: s.guestWhen,
+        guestSortDate: s.guestSortDate,
+        cart: s.cart,
         key: s.key,
         name: s.name,
         detail: s.detail,
         when: s.when,
-        date: s.sortDate || r.checkIn,
+        date: nextDate(s, today, r.checkOut) || r.checkIn,
         status: s.status,
         notes: s.notes,
         category: categoryOf(s, actOf.get(s.key)),

@@ -12,6 +12,9 @@ import {
   depositOf,
   DEPOSIT_LABEL,
   newManualService,
+  asksBooking,
+  setBooking,
+  clearBooking,
   serviceTotals,
   type ConciergeService,
 } from "@/lib/conciergeServices";
@@ -19,6 +22,7 @@ import type { GuideState } from "../data";
 import type { StaySetup } from "@/lib/arrival";
 import SetupCard from "./SetupCard";
 import StatusSelect from "../StatusSelect";
+import BookingPicker, { BookingCell } from "../BookingPicker";
 
 const GUIDE_STYLE: Record<string, string> = {
   received: "bg-[#DDEEDF] text-[#1F6B3A]",
@@ -38,6 +42,7 @@ type Props = {
   guest: string;
   villa: string;
   checkIn: string;
+  checkOut: string;
   dates: string;
   contact: string[];
   arrival: string;
@@ -204,6 +209,13 @@ export default function ReservationPanel(p: Props) {
           : s
       )
     );
+  // Day and time each reservation was booked for: asked for when it's confirmed
+  const [booking, setBookingFor] = useState("");
+  const bookingOf = services.find((x) => x._key === booking);
+  const setStatus = (x: ConciergeService, status: ConciergeService["status"]) => {
+    patch(x._key, { status });
+    if (status === "confirmed" && asksBooking(x)) setBookingFor(x._key);
+  };
   const setCost = (key: string, text: string) => {
     setCosts((c) => ({ ...c, [key]: text }));
     const n = parseFloat(text.replace(/[^0-9.]/g, ""));
@@ -477,6 +489,21 @@ export default function ReservationPanel(p: Props) {
         </div>
       </div>
 
+      {bookingOf && (
+        <BookingPicker
+          key={bookingOf._key}
+          s={bookingOf}
+          subtitle={[p.guest, bookingOf.detail !== "—" ? bookingOf.detail : ""].filter(Boolean).join(" · ")}
+          checkIn={p.checkIn}
+          checkOut={p.checkOut}
+          onClose={() => setBookingFor("")}
+          onClear={() => { setServices((l) => l.map((x) => (x._key === bookingOf._key ? clearBooking(x) : x))); setBookingFor(""); }}
+          onSave={(date, time, confirm) => {
+            setServices((l) => l.map((x) => (x._key === bookingOf._key ? { ...setBooking(x, date, time), ...(confirm ? { status: "confirmed" as const } : {}), guestChangedAt: undefined, guestChangeKind: undefined } : x)));
+            setBookingFor("");
+          }}
+        />
+      )}
       <SetupCard id={p.id} demo={p.demo} {...p.setup} />
 
       {/* Info cards */}
@@ -654,8 +681,9 @@ export default function ReservationPanel(p: Props) {
             const same = base.every((x) => x.status === base[0].status) ? base[0].status : null;
             const groupValue = same || (live.length ? live.reduce((m, x) => ((RANK[x.status] ?? 0) < (RANK[m.status] ?? 0) ? x : m)).status : "cancelled");
             const total = live.filter((x) => x.charge).reduce((n, x) => n + (x.cost || 0), 0);
-            const first = splitWhen(list[0].when).day;
-            const last = splitWhen(list[list.length - 1].when).day;
+            const byDate = [...list].sort((x, y) => x.sortDate.localeCompare(y.sortDate));
+            const first = splitWhen(byDate[0].when).day;
+            const last = splitWhen(byDate[byDate.length - 1].when).day;
             const detailOf = (x: ConciergeService) => (g.menu ? x.detail.replace(/\s*·\s*fruta, jugo, café, granola y yogurt$/, "") : x.detail);
             return (
               <div key={g.id} className="border-t border-bt-sand first:border-t-0 lg:first:border-t">
@@ -704,18 +732,22 @@ export default function ReservationPanel(p: Props) {
                       return (
                         <div
                           key={x._key}
-                          className={`grid grid-cols-1 gap-2 border-t border-bt-sand px-3 py-2 first:border-t-0 md:items-center md:gap-3 ${g.cost ? "md:grid-cols-[140px_1fr_auto_100px_170px_56px]" : "md:grid-cols-[150px_1fr_auto_220px]"} ${xOff ? "bg-bt-cream/50" : ""}`}
+                          className={`grid grid-cols-1 gap-2 border-t border-bt-sand px-3 py-2 first:border-t-0 md:items-center md:gap-3 ${g.cost ? "md:grid-cols-[140px_1fr_auto_100px_170px_56px]" : "md:grid-cols-[200px_1fr_auto_200px]"} ${xOff ? "bg-bt-cream/50" : ""}`}
                         >
-                          <span className="text-[13px] font-semibold text-bt-navy">
-                            {w.day} <span className="font-normal text-bt-charcoal-light">{w.time}</span>
-                          </span>
+                          <BookingCell s={x} onOpen={() => setBookingFor(x._key)}>
+                            {/^(act|cel)-/.test(x.key) ? undefined : (
+                              <span className="text-[13px] font-semibold text-bt-navy">
+                                {w.day} <span className="font-normal text-bt-charcoal-light">{w.time}</span>
+                              </span>
+                            )}
+                          </BookingCell>
                           <span className={`text-[13px] ${xOff ? "text-bt-charcoal-light line-through" : ""}`}>
                             {g.label && <b className="font-semibold text-bt-navy">{g.label(x)} · </b>}
                             {detailOf(x)}
                             {x.guestChangedAt && <span className="mt-0.5 block">{changeMark(x)}</span>}
                             {x.depositStatus && <span className="mt-0.5 block">{depMark(x)}</span>}
                           </span>
-                          <StatusSelect label={`Estado: ${x.name} ${w.day}`} value={x.status} onChange={(v) => patch(x._key, { status: v })} />
+                          <StatusSelect label={`Estado: ${x.name} ${w.day}`} value={x.status} onChange={(v) => setStatus(x, v)} />
                           {g.cost && (
                             <label className="flex min-h-[34px] items-center gap-1 border border-bt-sand-dark bg-white px-2">
                               <span className="text-[12px] text-bt-charcoal-light">$</span>
@@ -779,22 +811,12 @@ export default function ReservationPanel(p: Props) {
 
               <div className="flex items-center gap-2 lg:block">
                 <span className="w-[86px] shrink-0 text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light lg:hidden">Fecha</span>
-                {manual ? (
-                  <input
-                    aria-label="Fecha y hora"
-                    value={s.when}
-                    onChange={(e) => patch(s._key, { when: e.target.value })}
-                    placeholder="ej. jue 24 dic · 7 pm"
-                    className="min-h-[40px] w-full border border-bt-sand-dark px-3 text-[13px]"
-                  />
-                ) : (
-                  <span className="text-[13px]">{s.when}</span>
-                )}
+                <BookingCell s={s} onOpen={() => setBookingFor(s._key)} />
               </div>
 
               <div className="flex items-center gap-2 lg:block">
                 <span className="w-[86px] shrink-0 text-[11px] font-semibold uppercase tracking-[0.12em] text-bt-charcoal-light lg:hidden">Estado</span>
-                <StatusSelect label={`Estado de ${s.name || "servicio"}`} value={s.status} onChange={(v) => patch(s._key, { status: v })} />
+                <StatusSelect label={`Estado de ${s.name || "servicio"}`} value={s.status} onChange={(v) => setStatus(s, v)} />
               </div>
 
               <div className="flex items-center gap-2 lg:block">
