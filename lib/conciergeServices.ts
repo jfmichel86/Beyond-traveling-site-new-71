@@ -28,6 +28,7 @@ import {
   celebrationTitle,
   slotTime,
   setupOf,
+  parseTime,
   mealIncluded,
   mealOffered,
 } from "@/lib/arrival";
@@ -78,11 +79,57 @@ export type ConciergeService = {
   depositPaidAt?: string; // ISO
   /** Extra golf cart (one cart per service): size asked for and dates, for the "Carritos" tab. */
   cart?: { size: CartSize; from: string; to: string };
+  /** The guest's preferred days (activities, celebrations), shown in the day and time picker. */
+  asked?: { date: string; time: string }[];
+  /** Day and time the reservation was booked for, chosen by the concierge. While set, when/whenEn/sortDate say this one
+   *  and guestWhen… keep what the guest asked for (or what was typed, in services added by hand). */
+  setDate?: string; // YYYY-MM-DD
+  setTime?: string; // "7:30 pm"
+  guestWhen?: string;
+  guestWhenEn?: string;
+  guestSortDate?: string;
   // English versions, for the guest's statement (services from the guide only)
   nameEn?: string;
   detailEn?: string;
   whenEn?: string;
 };
+
+/** Needs a reservation with a day and time: activities, dinners, golf, celebrations and services added by hand.
+ *  Not the transfers (they follow the flights) nor the extra golf carts (Carritos tab). */
+export const isBookable = (s: Pick<ConciergeService, "key" | "source" | "cart" | "guestRemoved">) =>
+  !s.guestRemoved && (/^(act|cel)-/.test(s.key) || (s.source === "manual" && !s.cart));
+/** The concierge should choose the day and time when confirming it (a celebration already has its day). */
+export const asksBooking = (s: Pick<ConciergeService, "key" | "source" | "cart" | "guestRemoved" | "setDate" | "name">) =>
+  isBookable(s) && !s.setDate && !s.key.startsWith("cel-");
+/** Confirmed without the day and time it was booked for. One preferred day with an exact time is enough. */
+export const missingBooking = (s: Pick<ConciergeService, "key" | "source" | "cart" | "guestRemoved" | "setDate" | "name" | "status" | "asked">) =>
+  s.status === "confirmed" && asksBooking(s) && !(s.asked?.length === 1 && parseTime(s.asked[0].time) !== null);
+
+/** The day a request counts for today: not booked yet, its next preferred day still to come ("any day": the rest of the stay). */
+export const nextDate = (s: Pick<ConciergeService, "sortDate" | "setDate" | "asked" | "key">, today: string, checkOut: string) => {
+  if (s.setDate || !s.asked || !s.key.startsWith("act-") || !s.sortDate || s.sortDate >= today) return s.sortDate;
+  if (!s.asked.length) return today <= checkOut ? today : s.sortDate;
+  return s.asked.map((x) => x.date).filter((d) => d >= today).sort()[0] || s.sortDate;
+};
+
+const bookedText = (date: string, time: string) => ({
+  when: [fmtDate(date, true), time].filter(Boolean).join(" · "),
+  whenEn: [fmtDate(date, false), time].filter(Boolean).join(" · "),
+  sortDate: date,
+});
+/** The service with the day and time it was booked for. */
+export const setBooking = <T extends Partial<ConciergeService> & { when: string; sortDate: string }>(s: T, date: string, time: string): T => ({
+  ...s,
+  ...(s.setDate ? {} : { guestWhen: s.when, guestWhenEn: s.whenEn, guestSortDate: s.sortDate }),
+  setDate: date,
+  setTime: time,
+  ...bookedText(date, time),
+});
+/** Back to what the guest asked for. */
+export const clearBooking = <T extends Partial<ConciergeService> & { when: string; sortDate: string }>(s: T): T =>
+  s.setDate
+    ? { ...s, when: s.guestWhen || "", whenEn: s.guestWhenEn, sortDate: s.guestSortDate || s.sortDate, setDate: undefined, setTime: undefined, guestWhen: undefined, guestWhenEn: undefined, guestSortDate: undefined }
+    : s;
 
 const daysBetween = (a: string, b: string) =>
   Math.max(1, Math.round((new Date(`${b}T12:00:00`).getTime() - new Date(`${a}T12:00:00`).getTime()) / 86400000));
@@ -285,6 +332,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       detail: [prep, x.notes].filter(Boolean).join(" · ") || "—",
       when: d(x.date),
       sortDate: x.date,
+      asked: [{ date: x.date, time: "" }],
       cost: null,
       charge: true,
     });
@@ -301,6 +349,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       detail: [x.option ? label : "", x.people ? `${x.people} ${String(x.people).trim() === "1" ? t("person", "persona") : t("people", "personas")}` : "", x.notes].filter(Boolean).join(" · ") || "—",
       when: x.flexible ? t("Any day", "Cualquier día") : slots.map((sl) => `${d(sl.date)}${sl.time ? ` ${slotTime(sl.time, ES)}` : ""}`).join(t(" or ", " o ")) || t("To be confirmed", "Por confirmar"),
       sortDate: slots[0]?.date || r.checkIn,
+      asked: x.flexible ? [] : slots.map((sl) => ({ date: sl.date, time: sl.time || "" })),
       cost: null,
       charge: x.activity !== "Dinner reservation", // dinners are paid at the restaurant
     });
@@ -355,9 +404,11 @@ export function mergeServices(existing: ConciergeService[], fresh: Draft[], opts
     const parent = !old && m ? byKey.get(m[1]) : undefined;
     if (parent) seen.add(parent.key);
     if (old) {
-      const changed = mark && (old.detail !== f.detail || old.when !== f.when || old.name !== f.name);
+      const changed = mark && (old.detail !== f.detail || (old.setDate ? old.guestWhen : old.when) !== f.when || old.name !== f.name);
       out.push({
-        ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false, ...transferPrice(old, f),
+        ...old, name: f.name, detail: f.detail, when: f.when, sortDate: f.sortDate, nameEn: f.nameEn, detailEn: f.detailEn, whenEn: f.whenEn, ...(f.cart ? { cart: f.cart } : {}), guestRemoved: false, ...(f.asked ? { asked: f.asked } : {}), ...transferPrice(old, f),
+        // Already booked: the day and time stay; what the guest asks for now is kept next to it
+        ...(old.setDate ? { guestWhen: f.when, guestWhenEn: f.whenEn, guestSortDate: f.sortDate, ...bookedText(old.setDate, old.setTime || "") } : {}),
         ...(changed ? { guestChangedAt: today, guestChangeKind: old.guestChangeKind === "added" ? ("added" as const) : ("changed" as const) } : {}),
       });
     }
