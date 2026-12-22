@@ -41,6 +41,8 @@ import {
   cleanNote,
   noteText,
   needsJuice,
+  specialBreakfast,
+  BREAKFAST_REQUEST_MAX,
   openDishes,
   lateCheckoutAfter,
   seasonFor,
@@ -1459,6 +1461,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               </div>
             </div>
             {chefNotes.length > 0 && <p className="arr-rv-line mt-2"><b>{t("For the chef", "Para el chef")}:</b> {chefNotes.map(clean).join(" ")}</p>}
+            {specialBreakfast(r, a) && <p className="arr-rv-line mt-2"><b>{t("Special breakfast, every morning", "Desayuno especial, todas las mañanas")}:</b> {specialBreakfast(r, a)}</p>}
             {needsJuice(r, a) && juiceText(a.juice) && <p className="arr-rv-line mt-2"><b>{t("With every breakfast", "Con cada desayuno")}:</b> {juiceText(a.juice, es)}</p>}
             {mealGroups.length > 0 && (
               <div className="arr-rv-mtable">
@@ -1471,7 +1474,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 {mealGroups.map(({ first: { m, b, l, d }, last, days }) => {
                   const one = (label: string, on: boolean, time: string, text: string, note?: string) =>
                     on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}{!chef && cleanNote(note) && <em className="arr-rv-mnote">{noteText(note, es)}</em>}</span>) : (<span className="arr-rv-dash">—</span>);
-                  const bText = chef ? t("Menu by the chef", "Menú del chef") : dishNames([...m.breakfast.savory, ...m.breakfast.sweet]) || t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt");
+                  const bText = chef ? t("Menu by the chef", "Menú del chef") : dishNames([...m.breakfast.savory, ...m.breakfast.sweet]) || (specialBreakfast(r, a) ? t("Special breakfast", "Desayuno especial") : "") || t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt");
                   const lText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.lunch.dishes) || t("To be decided", "Por definir");
                   const dText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.dinner.dishes) || t("To be decided", "Por definir");
                   return (
@@ -2514,6 +2517,28 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           ) : (<>
           <p className="arr-p">{t("Breakfast preparation is included (groceries are charged separately). It always comes with fresh fruit, juice, coffee, granola and yogurt. For each morning, choose up to 2 savory and 2 sweet dishes.", "La preparación del desayuno está incluida (la despensa se cobra aparte). Siempre incluye fruta fresca, jugo, café, granola y yogurt. Para cada mañana, elige hasta 2 platillos salados y 2 dulces.")}</p>
           {!a.menuLater && <p className="arr-hint">{t("Tap a photo to choose a dish, or tap “i” to see what it is.", "Toca una foto para elegir un platillo, o toca la “i” para ver de qué se trata.")}</p>}
+          {cook && (
+            <div className="arr-who" style={{ paddingBottom: 12 }}>
+              <label className="arr-notebox" style={{ margin: 0 }}>
+                <span className="arr-who-title" style={{ display: "block" }}>{t("Would you like something that's not on our menu? (optional)", "¿Prefieres algo que no está en nuestro menú? (opcional)")}</span>
+                <span className="arr-who-sub" style={{ display: "block" }}>
+                  {t(
+                    "Write everything you'd like for breakfast, including fruit, drinks and favorite brands, and we'll prepare it every morning. You can skip the menu below, or add dishes on specific days.",
+                    "Escribe todo lo que quieres para desayunar, con fruta, bebidas y tus marcas favoritas, y lo preparamos todas las mañanas. Puedes saltarte el menú de abajo o agregar platillos en días específicos."
+                  )}
+                </span>
+                <textarea
+                  className="iq-input"
+                  rows={4}
+                  maxLength={BREAKFAST_REQUEST_MAX}
+                  value={a.breakfastRequest || ""}
+                  placeholder={t("e.g. eggs, bacon, bagels, oatmeal, Greek yogurt, berries, coffee and orange juice", "ej. huevos, tocino, bagels, avena, yogurt griego, frutos rojos, café y jugo de naranja")}
+                  onChange={(e) => up((x) => ({ ...x, breakfastRequest: e.target.value || undefined }))}
+                />
+              </label>
+              {a.breakfastRequest?.trim() && <p className="arr-who-sub" style={{ margin: "8px 0 0" }}>{t("Some brands may not be available here. Your concierge will tell you and suggest something similar.", "Es posible que algunas marcas no se consigan aquí. Tu concierge te avisará y te propondrá algo parecido.")}</p>}
+            </div>
+          )}
           {cook && needsJuice(r, a) && (
             <div className="arr-who" style={{ paddingBottom: 12 }}>
               <div className="arr-opts" style={{ margin: 0 }} role="group" aria-label={t("Juice for breakfast", "Jugo para el desayuno")}>
@@ -2551,7 +2576,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   es={es}
                   status={(k) => {
                     const b = a.meals[breakfastIdx[k]].breakfast;
-                    return !b.on ? "off" : chef || a.menuLater || b.savory.length || b.sweet.length ? "done" : "";
+                    return !b.on ? "off" : chef || a.menuLater || specialBreakfast(r, a) || b.savory.length || b.sweet.length ? "done" : "";
                   }}
                 />
                 <div className="arr-card">

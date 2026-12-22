@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
+import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, pickupFor, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
 import { juiceText } from "@/lib/dishChoices";
@@ -283,6 +283,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     <p className="m-0 mb-1 text-[9.5px] font-semibold uppercase tracking-[0.16em] text-bt-gold-text">{children}</p>
   );
   const juice = juiceText(a?.juice, es);
+  const special = specialBreakfast(r, a);
   // House Notes: who to call at night. Our villas: Andrés; other properties: their own contact
   // (this rental's, or the one last saved for the property), and no line when there is none.
   const ownContact = mr ? (setup.emergencyPhone ? setup : (await loadVillaSetup(r.villa))?.setup) : null;
@@ -427,7 +428,12 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
           <div className="px-5 py-2.5">
             <H>{t("Day by day", "Día por día")}</H>
             {dayList.length === 0 && <p className="m-0 text-bt-charcoal-light">{t("No activities yet.", "Aún no hay actividades.")}</p>}
-            {all.some((x) => x.key.startsWith("breakfast-") && setup.kitchen !== "chef") && (
+            {special && (
+              <p className="m-0 mb-2 border-l-2 border-bt-gold bg-[#FBEBD3]/60 px-3 py-1.5 text-[11px]">
+                <b className="text-[#8A4B12]">{t("Special breakfast, every morning", "Desayuno especial, todas las mañanas")}:</b> {special}
+              </p>
+            )}
+            {!special && all.some((x) => x.key.startsWith("breakfast-") && setup.kitchen !== "chef") && (
               <p className="m-0 mb-1.5 text-[10.5px] text-bt-charcoal-light">
                 {t(`Breakfasts always include fruit, ${juice || "juice"}, coffee, granola and yogurt.`, `Los desayunos siempre incluyen fruta, ${juice || "jugo"}, café, granola y yogurt.`)}
                 {!guestVersion && !juice && <span className="font-semibold text-[#8A4B12]"> Jugo por definir con el huésped: naranja o verde.</span>}
