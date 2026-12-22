@@ -441,9 +441,11 @@ function DishGrid({
   };
 
   const card = (sec: DishSection, o: Option) => {
-    const on = picks.some((p) => p.dish === o.value);
+    const picked = picks.find((p) => p.dish === o.value);
+    const on = !!picked;
     return (
-      <div key={o.value} className={`arr-dish-card${on ? " is-on" : ""}`}>
+      <React.Fragment key={o.value}>
+      <div className={`arr-dish-card${on ? " is-on" : ""}`}>
         <button type="button" aria-pressed={on} className="arr-dish-pick" onClick={() => toggle(sec, o.value)}>
           {o.img && (
             <span className="arr-dish-img">
@@ -459,6 +461,16 @@ function DishGrid({
           </button>
         )}
       </div>
+      {/* Options and note of the chosen dish, right under its row (the grid fills the gaps with the next dishes) */}
+      {picked && (
+        <div className="arr-dish-more">
+          <p className="arr-who-name">{nameOf(picked.dish)}</p>
+          {dishChoices(picked)}
+          {noteLabel(picked)}
+          {dishNote(picked)}
+        </div>
+      )}
+      </React.Fragment>
     );
   };
 
@@ -505,7 +517,6 @@ function DishGrid({
                 {chosen.map((p) => (
                   <div key={p.dish} className="arr-who-dish">
                     <p className="arr-who-name">{nameOf(p.dish)}</p>
-                    {dishChoices(p)}
                     <div className="arr-who-counters">
                       {group.adults > 0 && (
                         <Counter label={t("Adults", "Adultos")} value={p.adults} max={leftFor(p.dish, "adults")} onChange={(n) => setCount(p.dish, "adults", n)} />
@@ -514,21 +525,6 @@ function DishGrid({
                         <Counter label={t("Children", "Niños")} value={p.children} max={leftFor(p.dish, "children")} onChange={(n) => setCount(p.dish, "children", n)} />
                       )}
                     </div>
-                    {noteLabel(p)}
-                    {dishNote(p)}
-                  </div>
-                ))}
-              </div>
-            )}
-            {!(sec.limit !== null && sec.counts !== false && chosen.length >= 2) && chosen.length > 0 && (
-              <div className="arr-who">
-                <p className="arr-who-title">{chosen.length === 1 ? t("Your dish", "Tu platillo") : t("Your dishes", "Tus platillos")}</p>
-                {chosen.map((p) => (
-                  <div key={p.dish} className="arr-who-dish">
-                    <p className="arr-who-name">{nameOf(p.dish)}</p>
-                    {dishChoices(p)}
-                    {noteLabel(p)}
-                    {dishNote(p)}
                   </div>
                 ))}
               </div>

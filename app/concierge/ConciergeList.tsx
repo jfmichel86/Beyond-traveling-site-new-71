@@ -4,7 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import type { Row } from "./data";
 
-type Filter = "upcoming" | "stay" | "pending" | "past" | "all" | "archived";
+type Filter = "upcoming" | "stay" | "pending" | "past" | "all" | "archived" | "guides";
 
 const today = () => {
   const d = new Date();
@@ -26,6 +26,8 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
   const archived = useMemo(() => allRows.filter((r) => r.archived), [allRows]);
   const [q, setQ] = useState("");
   const t = today();
+  const plusDays = (n: number) => new Date(Date.parse(`${t}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+  const in60 = plusDays(60);
 
   const is = {
     upcoming: (r: Row) => r.checkOut >= t,
@@ -34,6 +36,8 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
     past: (r: Row) => r.checkOut < t,
     all: () => true,
     archived: () => true,
+    // The guest hasn't sent their arrival guide; same 60 days as the welcome email and the 8 am summary
+    guides: (r: Row) => r.guide.state !== "received" && r.checkIn >= t && r.checkIn <= in60,
   };
 
   const shown = useMemo(() => {
@@ -49,9 +53,9 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
     d.setDate(d.getDate() + 7);
     return d.toISOString().slice(0, 10);
   })();
-  const stats = [
+  const stats: { label: string; value: number; hint?: string; filter?: Filter }[] = [
     { label: "Servicios por confirmar", value: upcoming.reduce((n, r) => n + (r.active - r.confirmed), 0) },
-    { label: "Guías sin enviar", value: upcoming.filter((r) => r.guide.state !== "received" && r.checkIn >= t).length },
+    { label: "Guías por recibir", value: rows.filter(is.guides).length, hint: "Huéspedes que llegan en los próximos 60 días", filter: "guides" },
     { label: "Llegan esta semana", value: rows.filter((r) => r.checkIn >= t && r.checkIn <= in7).length },
   ];
 
@@ -95,12 +99,29 @@ export default function ConciergeList({ rows: allRows, demo }: { rows: Row[]; de
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {stats.map((s) => (
-          <div key={s.label} className="border border-bt-sand bg-white px-5 py-4">
-            <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text">{s.label}</span>
-            <span className="font-serif text-[34px] text-bt-navy">{s.value}</span>
-          </div>
-        ))}
+        {stats.map((s) => {
+          const body = (
+            <>
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.18em] text-bt-gold-text">{s.label}</span>
+              <span className="font-serif text-[34px] text-bt-navy">{s.value}</span>
+            </>
+          );
+          if (!s.filter) return <div key={s.label} className="border border-bt-sand bg-white px-5 py-4">{body}</div>;
+          const on = filter === s.filter;
+          return (
+            <button
+              key={s.label}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setFilter(on ? "upcoming" : s.filter!)}
+              className={`border bg-white px-5 py-4 text-left hover:border-bt-gold ${on ? "border-bt-navy ring-1 ring-bt-navy" : "border-bt-sand"}`}
+            >
+              {body}
+              <span className="block text-[12px] text-bt-charcoal-light">{s.hint}</span>
+              <span className="mt-1 block text-[13px] font-semibold text-bt-navy underline underline-offset-4">{on ? "Ver todas las próximas" : "Ver la lista"}</span>
+            </button>
+          );
+        })}
       </div>
 
       <div className="border border-bt-sand bg-white">
