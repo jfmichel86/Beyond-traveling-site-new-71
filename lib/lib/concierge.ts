@@ -11,7 +11,8 @@ import { SANITY_PROJECT_ID } from "@/lib/sanity";
 import type { ArrivalAnswers, Reservation, StaySetup } from "@/lib/arrival";
 import { normalizeAnswers, villaKey } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
-import type { GroceryList, SavedGroceryList } from "@/lib/groceryList";
+import type { GroceryFamily, GroceryList, SavedGroceryList } from "@/lib/groceryList";
+import type { FollowupItem } from "@/lib/followup";
 import type { CartFleetData } from "@/lib/golfCarts";
 
 const DATASET = process.env.SANITY_CONCIERGE_DATASET || "concierge";
@@ -55,11 +56,12 @@ const parse = <T,>(json?: string | null): T | null => {
 
 const RESERVATION_FIELDS = `"id": _id, code, guestName, email, phone, villa,
   "propertyType": coalesce(propertyType, "villa"), checkIn, checkOut, adults, children,
-  answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language,
-  "services": coalesce(services, []), setup`;
+  answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language, notifiedAnswersJson, depositLinks, depositTermsAt, depositTermsName,
+  "services": coalesce(services, []), setup, "groceryFamilies": coalesce(groceryFamilies, [])`;
 
 type RawReservation = Omit<Reservation, "answers" | "draft"> & {
   answersJson?: string | null;
+  notifiedAnswersJson?: string | null;
   draftJson?: string | null;
   draftStep?: number | null;
   draftUpdatedAt?: string | null;
@@ -68,12 +70,13 @@ type RawReservation = Omit<Reservation, "answers" | "draft"> & {
 };
 
 function toReservation(raw: RawReservation): Reservation & { services: ConciergeService[] } {
-  const { answersJson, draftJson, draftStep, draftUpdatedAt, ...rest } = raw;
+  const { answersJson, notifiedAnswersJson, draftJson, draftStep, draftUpdatedAt, ...rest } = raw;
   const draftAnswers = normalizeAnswers(parse<ArrivalAnswers>(draftJson));
   return {
     ...rest,
     services: raw.services || [],
     answers: normalizeAnswers(parse<ArrivalAnswers>(answersJson)),
+    notifiedAnswers: normalizeAnswers(parse<ArrivalAnswers>(notifiedAnswersJson)),
     draft: draftAnswers ? { answers: draftAnswers, step: draftStep ?? 0, updatedAt: draftUpdatedAt || "" } : null,
   };
 }
@@ -87,8 +90,41 @@ export async function getReservation(code: string) {
   return raw ? toReservation(raw) : null;
 }
 
+/** The reservation whose other-family grocery link has this code, and that family. */
+export async function getReservationByGroceryCode(code: string) {
+  if (!conciergeReady() || !isValidCode(code)) return null;
+  const raw = await query<RawReservation | null>(
+    `*[_type == "reservation" && $code in groceryFamilies[].code && !(_id in path("drafts.**"))][0]{ ${RESERVATION_FIELDS} }`,
+    { code }
+  );
+  if (!raw) return null;
+  const r = toReservation(raw);
+  const family = (r.groceryFamilies || []).find((f) => f.code === code);
+  return family ? { reservation: r, family } : null;
+}
+
+/** The main guest added another family who will send their own grocery list. */
+export async function addGroceryFamily(id: string, family: GroceryFamily) {
+  await mutate([{ patch: { id, setIfMissing: { groceryFamilies: [] }, insert: { after: "groceryFamilies[-1]", items: [family] } } }]);
+}
+
+/** Removes a family (only while they haven't sent a list). */
+export async function removeGroceryFamily(id: string, key: string) {
+  await mutate([{ patch: { id, unset: [`groceryFamilies[_key=="${key}"]`] } }]);
+}
+
+/** The other family sent (or re-sent) their grocery list. */
+export async function saveFamilyGroceryList(id: string, key: string, list: GroceryList) {
+  const now = new Date().toISOString();
+  const f = `groceryFamilies[_key=="${key}"]`;
+  await mutate([
+    { patch: { id, setIfMissing: { [`${f}.firstAt`]: now, [`${f}.times`]: 0 } } },
+    { patch: { id, set: { [`${f}.listJson`]: JSON.stringify(list), [`${f}.sentAt`]: now }, inc: { [`${f}.times`]: 1 } } },
+  ]);
+}
+
 /** Save the guest's answers on their reservation, and refresh the concierge's service list. */
-export async function saveAnswers(id: string, answers: ArrivalAnswers, summary: string, services?: ConciergeService[]) {
+export async function saveAnswers(id: string, answers: ArrivalAnswers, summary: string, services?: ConciergeService[], notified?: ArrivalAnswers | null) {
   await mutate([
     {
       patch: {
@@ -99,10 +135,40 @@ export async function saveAnswers(id: string, answers: ArrivalAnswers, summary: 
           submittedAt: new Date().toISOString(),
           status: "received",
           ...(services ? { services } : {}),
+          ...(notified ? { notifiedAnswersJson: JSON.stringify(notified) } : {}),
         },
       },
     },
   ]);
+}
+
+/** Deposits: save the services (with their deposit status) and reservation-level fields (links, acceptance). */
+export async function saveDeposits(id: string, services: ConciergeService[], extra: { depositLinks?: string; depositTermsAt?: string; depositTermsName?: string } = {}) {
+  await mutate([{ patch: { id, set: { services, ...extra } } }]);
+}
+
+/** The concierge changed the guide on the guest's behalf (concierge mode): who and when. */
+export async function markConciergeEdit(id: string, by: string) {
+  await mutate([{ patch: { id, set: { conciergeEditAt: new Date().toISOString(), conciergeEditBy: by } } }]);
+}
+
+/** Someone of the team marked the guest's emails as resolved: who and when (kept as a history). */
+export type FollowupResolved = { _key: string; at: string; by: string; email: string };
+
+export async function markFollowupResolved(id: string, by: string, email: string) {
+  const item: FollowupResolved = { _key: Math.random().toString(36).slice(2, 12), at: new Date().toISOString(), by, email };
+  await mutate([{ patch: { id, setIfMissing: { followupResolved: [] }, insert: { after: "followupResolved[-1]", items: [item] } } }]);
+  return item;
+}
+
+/** Saves a guest's list of pending emails (and, from the daily summary, up to when their emails were read). */
+export async function saveFollowup(id: string, items: FollowupItem[], processedAt?: string) {
+  await mutate([{ patch: { id, set: { followupItems: items, ...(processedAt ? { followupProcessedAt: processedAt } : {}) } } }]);
+}
+
+/** The concierge received these answers (daily summary of changes sent). */
+export async function setNotified(id: string, answers: ArrivalAnswers) {
+  await mutate([{ patch: { id, set: { notifiedAnswersJson: JSON.stringify(answers) } } }]);
 }
 
 /** The guest's progress while filling in the guide (so it follows them to another device, and for reminders). */
@@ -130,14 +196,22 @@ export type PanelReservation = Reservation & {
   archived: boolean;
   archivedAt: string;
   archivedBy: string;
+  /** Last time the concierge changed the guide on the guest's behalf, and who. */
+  conciergeEditAt?: string;
+  conciergeEditBy?: string;
+  /** "Marcar como resuelto" history (who resolved the guest's emails, and when); the latest is last. */
+  followupResolved?: FollowupResolved[];
+  /** Things the guest asked by email (see lib/followup.ts), and up to when their emails were read. */
+  followupItems?: FollowupItem[];
+  followupProcessedAt?: string;
 };
 
 const PANEL_FIELDS = `${RESERVATION_FIELDS}, summary, generalNotes, draftLang,
   "addVat": coalesce(addVat, true), "reminders": coalesce(reminders, []), "createdAt": _createdAt,
-  "archived": coalesce(archived, false), archivedAt, archivedBy,
+  "archived": coalesce(archived, false), archivedAt, archivedBy, conciergeEditAt, conciergeEditBy, "followupResolved": coalesce(followupResolved, []), "followupItems": coalesce(followupItems, []), followupProcessedAt,
   groceryJson, grocerySentAt, groceryFirstAt, "groceryTimes": coalesce(groceryTimes, 0)`;
 
-type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string;
+type RawPanel = RawReservation & { summary?: string; generalNotes?: string; addVat?: boolean; reminders?: Reminder[]; draftLang?: string; createdAt: string; archived?: boolean; archivedAt?: string; archivedBy?: string; conciergeEditAt?: string; conciergeEditBy?: string; followupResolved?: FollowupResolved[]; followupItems?: FollowupItem[]; followupProcessedAt?: string;
   groceryJson?: string | null; grocerySentAt?: string | null; groceryFirstAt?: string | null; groceryTimes?: number };
 
 function toPanel(raw: RawPanel): PanelReservation {
@@ -152,6 +226,11 @@ function toPanel(raw: RawPanel): PanelReservation {
     archived: raw.archived === true,
     archivedAt: raw.archivedAt || "",
     archivedBy: raw.archivedBy || "",
+    conciergeEditAt: raw.conciergeEditAt || "",
+    conciergeEditBy: raw.conciergeEditBy || "",
+    followupResolved: raw.followupResolved || [],
+    followupItems: raw.followupItems || [],
+    followupProcessedAt: raw.followupProcessedAt || "",
     grocery: (() => {
       const list = parse<GroceryList>(raw.groceryJson);
       return list && raw.grocerySentAt
@@ -214,9 +293,9 @@ export async function resetGuide(id: string, by: string) {
       patch: {
         id,
         unset: [
-          "answersJson", "summary", "submittedAt",
+          "answersJson", "summary", "submittedAt", "notifiedAnswersJson",
           "draftJson", "draftStep", "draftUpdatedAt", "draftLang",
-          "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes",
+          "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes", "groceryFamilies",
           "reminders",
         ],
       },
@@ -311,6 +390,7 @@ export async function notifyArrival(
       body: JSON.stringify({
         secret,
         bookingId: r.id.startsWith("booking-") ? r.id.slice("booking-".length) : "",
+        thread: true, // concierge copy as an internal note + guest copy, both in the guest's conversation
         guestName: r.guestName,
         email: r.email || "",
         villa: r.villa,
@@ -337,7 +417,19 @@ export async function notifyArrival(
 }
 
 /** Send a ready-made email (e.g. a reminder) through the Concierge Master Sheet's web app. */
-export async function sendViaSheet(m: { email: string; subject: string; html: string; text: string; bookingId?: string }) {
+/**
+ * Sends an email from concierge@ through the Concierge Master Sheet's web app.
+ * thread "guest": to the guest, inside their conversation (the thread of their Welcome email).
+ * thread "internal": a notice for the concierge, inside that guest's conversation, only to concierge@
+ * (guestEmail helps find it). thread "summary": a daily summary to concierge@, always in the same conversation.
+ * Without thread: an email in its own thread (carts, other people).
+ */
+export async function sendViaSheet(m: {
+  email: string; subject: string; html: string; text: string; bookingId?: string;
+  thread?: "guest" | "internal" | "summary"; guestEmail?: string; replyTo?: string;
+  /** thread "summary": a daily summary that always goes in the same conversation (bookingId names it), started with this subject. */
+  threadSubject?: string;
+}) {
   const url = process.env.ARRIVAL_NOTIFY_URL;
   const secret = process.env.ARRIVAL_NOTIFY_SECRET;
   if (!url || !secret) throw new Error("Email is not set up (ARRIVAL_NOTIFY_URL / ARRIVAL_NOTIFY_SECRET).");

@@ -95,12 +95,12 @@ export function guideChanges(before: Itinerary, after: Itinerary): GuideChange[]
     const removed = a.filter((x) => !b.includes(x));
     if (added.length || removed.length) out.push({ section, added, removed });
   };
-  diff("Main guest", g(before), g(after));
+  diff(after.lang === "es" ? "Huésped principal" : "Main guest", g(before), g(after));
   const titles = Array.from(new Set([...before.sections.map((s) => s.title), ...after.sections.map((s) => s.title)]));
   for (const title of titles) {
     const a = before.sections.find((s) => s.title === title);
     const b = after.sections.find((s) => s.title === title);
-    diff(title, [...(a?.items || []), ...(a?.note ? [`(${a.note})`] : [])], [...(b?.items || []), ...(b?.note ? [`(${b.note})`] : [])]);
+    diff(title, a?.items || [], b?.items || []);
   }
   return out;
 }
@@ -457,4 +457,162 @@ export function renderGroceryReminderEmail(o: {
   });
   const text = `${title}\n\n${body}${feeNote ? `\n\n${feeNote}` : ""}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
   return { html, text };
+}
+
+
+/** To someone in another family of the group: the main guest asked us to let them send their own grocery list.
+ *  Also the reminder when it hasn't arrived (reminder: true). Everything goes on the main guest's bill. */
+export function renderGroceryInviteEmail(o: {
+  lang: "en" | "es";
+  name: string; // who gets it
+  mainGuest: string; // who added them
+  villa: string;
+  dates: string;
+  deadline: string;
+  late: boolean;
+  reminder: boolean;
+  link: string;
+}): { html: string; text: string } {
+  const es = o.lang === "es";
+  const t = (en: string, esText: string) => (es ? esText : en);
+  const first = (o.name || "").trim().split(/\s+/)[0] || "";
+  const main = (o.mainGuest || "").trim();
+  const intro = o.reminder
+    ? o.late
+      ? t(
+          `We haven't received your family's grocery list for ${o.villa} yet. Please send it as soon as you can so we have time to shop for everything.`,
+          `Todavía no recibimos la lista de despensa de tu familia para ${o.villa}. Mándala lo antes posible para tener tiempo de comprar todo.`
+        )
+      : t(
+          `Just a reminder: we still need your family's grocery list for ${o.villa}.`,
+          `Te recordamos que todavía necesitamos la lista de despensa de tu familia para ${o.villa}.`
+        )
+    : t(
+        `${main} asked us to let you choose your family's groceries for your stay at ${o.villa}. We shop and stock the villa before you arrive.`,
+        `${main} nos pidió que tú elijas la despensa de tu familia para su estancia en ${o.villa}. Hacemos las compras y llenamos la despensa antes de que lleguen.`
+      );
+  const how = t(
+    `Pick what you'd like and send your list${o.late ? "" : ` by ${o.deadline}`}. It's added to the group's account with ${main}, so there's nothing to pay now.`,
+    `Elige lo que quieras y manda tu lista${o.late ? "" : ` a más tardar el ${o.deadline}`}. Se suma a la cuenta del grupo con ${main}, así que no tienes que pagar nada ahora.`
+  );
+  const buttonText = t("Choose our groceries", "Elegir nuestra despensa");
+  const html = letter({
+    lang: o.lang,
+    preheader: o.late ? `${o.villa} · ${o.dates}` : t(`Send it by ${o.deadline}`, `Envíala a más tardar el ${o.deadline}`),
+    body:
+      head(t(`Hi ${first},`, `Hola ${first}:`)) +
+      para(esc(intro)) +
+      para(esc(how)) +
+      card(o.villa, esc(o.dates), o.late ? [] : [[t("Send it by", "Envíala antes del"), esc(o.deadline)]]) +
+      htmlButton(o.link, buttonText) +
+      para(esc(t("Any questions? Just reply to this email.", "¿Tienes alguna duda? Solo responde a este correo."))),
+  });
+  const text = `${t(`Hi ${first},`, `Hola ${first}:`)}\n\n${intro}\n\n${how}\n\n${o.villa} · ${o.dates}\n\n${buttonText}: ${o.link}`;
+  return { html, text };
+}
+
+// ─── Daily summary of the guests' changes (for the concierge) ──────────────────
+
+export type DigestEntry = { guest: string; villa: string; dates: string; bookingId: string; panelLink: string; changes: GuideChange[] };
+
+/** One email a day with every change the guests made to their arrival guides (Spanish, for the team). */
+export function renderChangeDigest(rawEntries: DigestEntry[], day: string): { subject: string; html: string; text: string } {
+  // Days and months with a capital letter ("Dom 10 de Ene")
+  const cap = (x: string) =>
+    x
+      .replace(/(^|[^a-záéíóúñ])(lun|mar|mié|jue|vie|sáb|dom)(\.?,?\s+\d)/gi, (_m, p: string, w: string, r: string) => p + w.charAt(0).toUpperCase() + w.slice(1) + r)
+      .replace(/(\d\s+de\s+)(ene|feb|mar|abr|may|jun|jul|ago|sept?|oct|nov|dic)/gi, (_m, p: string, w: string) => p + w.charAt(0).toUpperCase() + w.slice(1));
+  const entries = rawEntries.map((e) => ({ ...e, changes: e.changes.map((c) => ({ ...c, added: c.added.map(cap), removed: c.removed.map(cap) })) }));
+  const n = entries.length;
+  const subject = `Cambios en guías de llegada · ${day} · ${n} ${n === 1 ? "huésped" : "huéspedes"}`;
+  const block = (e: DigestEntry) => `
+    <tr><td style="padding:18px 28px 0">
+      <p style="margin:0;font:normal 20px/1.3 ${SERIF};color:${NAVY}">${esc(e.guest)}</p>
+      <p style="margin:2px 0 8px;font:13px/1.5 ${SANS};color:${MUTED}">${esc([e.villa, e.dates, e.bookingId].filter(Boolean).join(" · "))} · <a href="${esc(e.panelLink)}" style="color:${NAVY}">Abrir en el panel</a></p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#FFF6E8;border-left:3px solid #C7782A"><tr><td style="padding:10px 16px">
+        ${e.changes
+          .map(
+            (c) =>
+              `<p style="margin:8px 0 2px;font:600 13px/1.4 ${SANS};color:${NAVY}">${esc(c.section)}</p>` +
+              c.added.map((x) => `<p style="margin:2px 0;font:14px/1.5 ${SANS};color:#1F6B3A"><b>+ Nuevo:</b> ${esc(x)}</p>`).join("") +
+              c.removed.map((x) => `<p style="margin:2px 0;font:14px/1.5 ${SANS};color:#A23B2A"><b>− Antes:</b> <span style="text-decoration:line-through">${esc(x)}</span></p>`).join("")
+          )
+          .join("")}
+      </td></tr></table>
+    </td></tr>`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"></head>
+<body style="margin:0;padding:0;background:${CREAM}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM}"><tr><td align="center" style="padding:24px 12px">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="width:100%;max-width:600px;background:#ffffff;border:1px solid ${SAND}">
+    <tr><td style="background:${NAVY};padding:22px 28px">
+      <p style="margin:0;font:600 11px/1.4 ${SANS};letter-spacing:3px;color:${GOLD}">BEYOND TRAVELING · CONCIERGE</p>
+      <p style="margin:8px 0 0;font:normal 26px/1.2 ${SERIF};color:#ffffff">Cambios del día en las guías</p>
+      <p style="margin:4px 0 0;font:13px/1.4 ${SANS};color:#C9D3E0">${esc(day)} · ${n} ${n === 1 ? "huésped cambió" : "huéspedes cambiaron"} su guía</p>
+    </td></tr>
+    <tr><td style="padding:18px 28px 0"><p style="margin:0;font:14px/1.6 ${SANS};color:${TEXT}">Esto es lo que cambió desde el último aviso. En el panel, cada servicio que cambió sigue marcado hasta que actualices su estado.</p></td></tr>
+    ${entries.map(block).join("")}
+    <tr><td style="padding:22px 28px 24px"><p style="margin:0;font:12px/1.5 ${SANS};color:${MUTED}">Beyond Traveling Concierge · resumen automático diario (6 pm)</p></td></tr>
+  </table>
+</td></tr></table></body></html>`;
+  const text = [
+    `Cambios del día en las guías · ${day}`,
+    ...entries.map((e) => [``, `${e.guest} · ${e.villa} · ${e.dates}`, ...e.changes.flatMap((c) => [`  ${c.section}`, ...c.added.map((x) => `   + ${x}`), ...c.removed.map((x) => `   − ${x}`)]), `  ${e.panelLink}`].join("\n")),
+  ].join("\n");
+  return { subject, html, text };
+}
+
+
+// ─── Deposit to book services with suppliers ─────────────────────────────────
+
+export type DepositItem = { name: string; when: string; price: number; deposit: number; cancelUntil: string };
+
+/** To the guest: confirm the services, accept the cancellation policy and pay the deposit. */
+export function renderDepositRequestEmail(o: {
+  lang: "en" | "es";
+  guestName: string;
+  villa: string;
+  dates: string;
+  items: DepositItem[];
+  total: number;
+  link: string;
+  highDemand: boolean;
+}): { subject: string; html: string; text: string } {
+  const es = o.lang === "es";
+  const t = (en: string, esText: string) => (es ? esText : en);
+  const first = (o.guestName || "").trim().split(/\s+/)[0] || "";
+  const money = (n: number) => `MXN ${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  const body = t(
+    `Hi ${first}, good news: we checked availability and prices for the services you asked for at ${o.villa}. To book them with our suppliers, we need you to confirm them, accept the cancellation policy and pay a 50% deposit (the rest is charged at check-out).`,
+    `Hola ${first}, buenas noticias: ya revisamos la disponibilidad y los precios de los servicios que pediste para ${o.villa}. Para reservarlos con nuestros proveedores, necesitamos que los confirmes, aceptes la política de cancelación y pagues un depósito del 50% (el resto se cobra en el check-out).`
+  );
+  const rows = o.items.map((x) => [
+    x.name,
+    `${esc(x.when)}<br><span style="color:${GREY}">${esc(t("Deposit", "Depósito"))}: <b style="color:${NAVY}">${esc(money(x.deposit))}</b> ${esc(t("of", "de"))} ${esc(money(x.price))} · ${esc(t("free cancellation until", "cancelación sin cargo hasta el"))} ${esc(x.cancelUntil)}</span>`,
+  ] as [string, string]);
+  const subject = `${t("Confirm your services", "Confirma tus servicios")} · ${o.villa} · ${o.dates}`;
+  const html = letter({
+    lang: o.lang,
+    preheader: t(`Deposit to book: ${money(o.total)}`, `Depósito para reservar: ${money(o.total)}`),
+    body:
+      head(t(`Hi ${first},`, `Hola ${first}:`)) +
+      para(esc(noGreeting(body))) +
+      card(o.villa, esc(o.dates), [...rows, [t("Total deposit", "Depósito total"), `<b style="color:${NAVY}">${esc(money(o.total))}</b>`]]) +
+      para(
+        esc(
+          o.highDemand
+            ? t(
+                "Your stay is in a high-demand week: suppliers turn other guests away to hold your booking. Changes and cancellations are free until 5 days before each service; after that, the deposit is kept.",
+                "Tu estancia es en semana de alta demanda: los proveedores rechazan a otros clientes para apartar tu reservación. Los cambios y cancelaciones son sin cargo hasta 5 días antes de cada servicio; después, se retiene el depósito."
+              )
+            : t(
+                "Changes and cancellations are free until the date shown for each service; after that, or if you don't show up, the deposit is kept.",
+                "Los cambios y cancelaciones son sin cargo hasta la fecha indicada en cada servicio; después, o si no te presentas, se retiene el depósito."
+              )
+        )
+      ) +
+      htmlButton(o.link, t("Confirm and pay the deposit", "Confirmar y pagar el depósito")) +
+      para(esc(t("Your services are booked once we receive the deposit. If you have any questions, just reply to this email.", "Tus servicios quedan reservados en cuanto recibamos el depósito. Si tienes alguna pregunta, solo responde a este correo."))),
+  });
+  const text = `${body}\n\n${o.items.map((x) => `- ${x.name} · ${x.when} · ${t("deposit", "depósito")} ${money(x.deposit)} (${t("free cancellation until", "sin cargo hasta el")} ${x.cancelUntil})`).join("\n")}\n${t("Total deposit", "Depósito total")}: ${money(o.total)}\n\n${o.link}`;
+  return { subject, html, text };
 }

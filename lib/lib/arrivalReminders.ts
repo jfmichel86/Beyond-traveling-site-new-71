@@ -9,17 +9,18 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { PanelReservation } from "@/lib/concierge";
+import type { Reservation } from "@/lib/arrival";
 import { needsSetup } from "@/lib/arrival";
 import { arrivalLink, sendViaSheet, addReminder } from "@/lib/concierge";
-import { arrivalSubject, renderReminderEmail, grocerySubject, renderGroceryReminderEmail, renderPendingReminderEmail } from "@/lib/arrivalEmail";
+import { arrivalSubject, renderReminderEmail, grocerySubject, renderGroceryReminderEmail, renderGroceryInviteEmail, renderPendingReminderEmail } from "@/lib/arrivalEmail";
 import { fmtDate, addDays, GROCERY_FEE, GROCERY_LATE_FEE, pendingItems, pendingDeadline, PENDING_DEADLINE_DAYS } from "@/lib/arrival";
-import { GROCERY_DEADLINE_DAYS } from "@/lib/groceryList";
+import { GROCERY_DEADLINE_DAYS, familyGroceryLink, type GroceryFamily } from "@/lib/groceryList";
 
 const DAY = 86400_000;
 const MILESTONES = [14, 7, 3];
 
 const todayIso = () => new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10); // Mexico time
-export const daysToArrival = (r: PanelReservation) =>
+export const daysToArrival = (r: { checkIn: string }) =>
   Math.round((new Date(`${r.checkIn}T12:00:00Z`).getTime() - new Date(`${todayIso()}T12:00:00Z`).getTime()) / DAY);
 
 export type DueReminder = { kind: "not-started" | "incomplete"; tag: string };
@@ -70,6 +71,7 @@ export async function sendReminder(r: PanelReservation, kind: "not-started" | "i
     html,
     text,
     bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+    thread: "guest",
   });
   await addReminder(r.id, tag, by);
 }
@@ -128,6 +130,8 @@ export async function sendPendingReminder(r: PanelReservation, tag: string, by: 
     html,
     text,
     bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+    thread: "guest",
+    guestEmail: r.email || email,
   });
   await addReminder(r.id, tag, by);
 }
@@ -142,7 +146,7 @@ const GROCERY_FIRST_REMINDER_DAYS = 10;
 const LATE_WARNING_DAYS = 6;
 
 /** Last day to receive the grocery list (YYYY-MM-DD). */
-export const groceryDeadline = (r: PanelReservation) => addDays(r.checkIn, -GROCERY_DEADLINE_DAYS);
+export const groceryDeadline = (r: { checkIn: string }) => addDays(r.checkIn, -GROCERY_DEADLINE_DAYS);
 
 /** The grocery page, filled in for this guest; what they send is saved on the reservation. */
 export const groceryLink = (r: PanelReservation, lang: "en" | "es") => {
@@ -153,6 +157,8 @@ export const groceryLink = (r: PanelReservation, lang: "en" | "es") => {
 
 /** Reminder tags start with "grocery-" so they never mix with the arrival-guide reminders. */
 export const isGroceryReminder = (kind: string) => kind.startsWith("grocery-");
+/** Invitations and reminders to another family of the group: "grocery-f-<key>-…". */
+export const isFamilyGroceryReminder = (kind: string, key?: string) => kind.startsWith(key ? `grocery-f-${key}-` : "grocery-f-");
 
 /** Mexico date (YYYY-MM-DD) of an ISO timestamp. */
 const mxDate = (iso: string) => new Date(new Date(iso).getTime() - 6 * 3600_000).toISOString().slice(0, 10);
@@ -165,7 +171,7 @@ export function groceryReminderDue(r: PanelReservation): boolean {
   const days = daysToArrival(r);
   if (days < 1 || days > GROCERY_FIRST_REMINDER_DAYS) return false;
   const today = todayIso();
-  return !r.reminders.some((x) => isGroceryReminder(x.kind) && mxDate(x.at) === today);
+  return !r.reminders.some((x) => isGroceryReminder(x.kind) && !isFamilyGroceryReminder(x.kind) && mxDate(x.at) === today);
 }
 
 export async function sendGroceryReminder(r: PanelReservation, by: string) {
@@ -199,6 +205,55 @@ export async function sendGroceryReminder(r: PanelReservation, by: string) {
     html,
     text,
     bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+    thread: "guest",
+    guestEmail: r.email || email,
   });
   await addReminder(r.id, `grocery-${new Date().toISOString().slice(0, 10)}`, by);
+}
+
+// ─── Other families in the group ─────────────────────────────────────────────
+// The person the main guest named gets an invitation when they're added (if they
+// gave an email), then the same daily reminders while their list is missing.
+
+/** Families whose automatic reminder is due today. */
+export function familyRemindersDue(r: PanelReservation): GroceryFamily[] {
+  if (r.archived) return [];
+  const days = daysToArrival(r);
+  if (days < 1 || days > GROCERY_FIRST_REMINDER_DAYS) return [];
+  const today = todayIso();
+  return (r.groceryFamilies || []).filter(
+    (f) => !f.sentAt && /@/.test(f.email || "") && !r.reminders.some((x) => isFamilyGroceryReminder(x.kind, f._key) && mxDate(x.at) === today)
+  );
+}
+
+/** Invitation (reminder false) or reminder to another family. Records it on the reservation. */
+export async function sendFamilyGroceryEmail(r: Reservation, f: GroceryFamily, reminder: boolean, by: string) {
+  if (!/@/.test(f.email || "")) throw new Error("This family has no email.");
+  const es = f.lang === "es";
+  const main = r.answers?.main?.name?.trim() || r.draft?.answers?.main?.name?.trim() || r.guestName;
+  const deadlineIso = groceryDeadline(r);
+  const days = daysToArrival(r);
+  // Days and months always capitalized ("Lunes, 14 de Diciembre")
+  const deadline = new Date(`${deadlineIso}T12:00:00`)
+    .toLocaleDateString(es ? "es-MX" : "en-US", { weekday: "long", month: "long", day: "numeric" })
+    .replace(/(^|\s)([a-záéíóúñ])(?=[a-záéíóúñ]{2,})/g, (m, sp: string, c: string) => (m.trim() === "d" ? m : sp + c.toUpperCase()));
+  const { html, text } = renderGroceryInviteEmail({
+    lang: f.lang,
+    name: f.name,
+    mainGuest: main,
+    villa: r.villa,
+    dates: `${fmtDate(r.checkIn, es, true)} → ${fmtDate(r.checkOut, es, true)}`,
+    deadline,
+    late: days < GROCERY_DEADLINE_DAYS,
+    reminder,
+    link: familyGroceryLink(f, r.villa, r.checkIn, "https://www.beyondtravelingmx.com"),
+  });
+  await sendViaSheet({
+    email: f.email,
+    subject: `${reminder ? (es ? "Recordatorio · Lista de despensa" : "Reminder · Grocery list") : es ? "Tu lista de despensa" : "Your grocery list"} - ${grocerySubject(f.name, r.villa, r.checkIn, r.checkOut, f.lang)}`,
+    html,
+    text,
+    bookingId: r.id.startsWith("booking-") ? r.id.slice(8) : "",
+  });
+  await addReminder(r.id, `grocery-f-${f._key}-${reminder ? "" : "invite-"}${new Date().toISOString().slice(0, 10)}`, by);
 }

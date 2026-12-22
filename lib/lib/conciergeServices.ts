@@ -25,7 +25,7 @@ import {
   flightLabel,
   BABY_ITEMS,
   normalizeAnswers,
-  pickText,
+  pickText, noteText,
   celebrationTitle,
   slotTime,
   setupOf,
@@ -71,6 +71,12 @@ export type ConciergeService = {
   /** The guest changed (or newly asked for) this after sending the guide; cleared when the concierge changes its status. */
   guestChangedAt?: string; // YYYY-MM-DD
   guestChangeKind?: "changed" | "added";
+  /** Deposit to book it with the supplier (50%): asked → accepted by the guest (cancellation policy) → received. */
+  depositStatus?: "requested" | "accepted" | "paid";
+  depositAmount?: number; // MXN
+  depositRequestedAt?: string; // ISO
+  depositAcceptedAt?: string; // ISO
+  depositPaidAt?: string; // ISO
   /** Extra golf cart (one cart per service): size asked for and dates, for the "Carritos" tab. */
   cart?: { size: CartSize; from: string; to: string };
   // English versions, for the guest's statement (services from the guide only)
@@ -140,7 +146,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `arr-${f.id}`,
         name: t("Arrival transfer", "Traslado de llegada"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, flightLabel(f, ES), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
         when: `${d(f.date)} · ${t("lands", "aterriza")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
@@ -153,7 +159,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       add({
         key: `dep-${f.id}`,
         name: t("Departure transfer", "Traslado de salida"),
-        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : ""].filter(Boolean).join(" · "),
+        detail: [vehicleName(f.vehicle), `${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")}`, `${flightLabel(f, ES)} ${t("departs", "sale")} ${f.private ? "~" : ""}${f.time || t("time TBC", "hora por confirmar")}`.trim(), f.private ? "" : f.intl ? t("international", "internacional") : t("domestic", "nacional"), f.party, f.carSeats ? `${f.carSeats} ${t(f.carSeats === 1 ? "car seat" : "car seats", f.carSeats === 1 ? "silla de auto" : "sillas de auto")}` : "", f.boosters ? `${f.boosters} ${t(f.boosters === 1 ? "booster seat" : "booster seats", f.boosters === 1 ? "elevador" : "elevadores")}` : "", noteText(f.note, ES)].filter(Boolean).join(" · "),
         when: `${d(f.date)}${pickup ? ` · ${t("pickup", "recoger")} ${pickup}` : ""}`,
         sortDate: f.date,
         cost: v ? v.mxn : null,
@@ -205,8 +211,8 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       detail: chef
         ? t("Menu by the chef", "Menú del chef")
         : a.menuLater && !dishes.length
-          ? t("Dishes to be chosen", "Platillos por elegir")
-          : [...dishes, t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
+          ? [t("Dishes to be chosen", "Platillos por elegir"), noteText(b.note, ES)].filter(Boolean).join(" · ")
+          : [...dishes, ...(noteText(b.note, ES) ? [noteText(b.note, ES)] : []), t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
       when: `${d(m.date)} · ${b.time}`,
       sortDate: m.date,
       cost: null,
@@ -223,7 +229,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       const included = mealIncluded(setup, meal);
       const dishes = chef
         ? t("Menu by the chef", "Menú del chef")
-        : x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir");
+        : [x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir"), noteText(x.note, ES)].filter(Boolean).join(" · ");
       add({
         key: `${meal}-${m.date}`,
         name: meal === "lunch" ? t("Lunch at the villa", "Comida en la villa") : t("Dinner at the villa", "Cena en la villa"),
@@ -304,6 +310,16 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
  * Keeps the concierge's status, cost, notes and charge; refreshes the description.
  * A request the guest removed disappears if nobody worked on it, or stays marked.
  */
+// ─── Deposits ────────────────────────────────────────────────────────────────
+/** Share of the price the guest pays in advance to book a supplier's service. */
+export const DEPOSIT_PCT = 50;
+/** Services booked with a supplier and charged to the guest need a deposit (not groceries, access cards or breakfasts). */
+export const needsDeposit = (s: Pick<ConciergeService, "key" | "charge" | "cost" | "status" | "guestRemoved">) =>
+  !!s.charge && !s.guestRemoved && !isOff(s.status) && !/^(grocery|access-cards|breakfast-|chef-menu|late-checkout)/.test(s.key);
+export const depositOf = (s: Pick<ConciergeService, "cost" | "depositAmount">) =>
+  s.depositAmount ?? (s.cost ? Math.round((s.cost * DEPOSIT_PCT) / 100) : 0);
+export const DEPOSIT_LABEL: Record<string, string> = { requested: "Depósito pedido", accepted: "Aceptó · por pagar", paid: "Depósito recibido" };
+
 export function mergeServices(existing: ConciergeService[], fresh: Draft[], opts: { markChanges?: boolean } = {}): ConciergeService[] {
   const today = new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10); // Punta Mita date
   const mark = !!opts.markChanges && existing.some((s) => s.source !== "manual");
@@ -371,8 +387,16 @@ export function newManualService(date: string): ConciergeService {
 }
 
 /** Progress and the check-out total. */
+/**
+ * Included in the rent (breakfasts, the chef's menu, lunch/dinner prepared by the villa's cook at no extra cost):
+ * the guest only chooses dishes and times. Not a service to coordinate, so no status in the panel;
+ * they still go in the itinerary (dishes and time of each day).
+ */
+export const includedInRent = (s: { key: string; charge?: boolean }) =>
+  s.key.startsWith("breakfast-") || s.key === "chef-menu" || (/^(lunch|dinner)-/.test(s.key) && !s.charge);
+
 export function serviceTotals(list: ConciergeService[], addVat: boolean) {
-  const active = list.filter((s) => !isOff(s.status) && !s.guestRemoved);
+  const active = list.filter((s) => !isOff(s.status) && !s.guestRemoved && !includedInRent(s));
   const confirmed = active.filter((s) => s.status === "confirmed");
   const charged = active.filter((s) => s.charge && (s.cost ?? 0) > 0);
   const subtotal = charged.reduce((n, s) => n + (s.cost ?? 0), 0);

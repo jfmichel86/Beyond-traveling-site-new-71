@@ -1,4 +1,6 @@
 import { MENU_ES } from "@/lib/villaDiningMenu";
+import type { GroceryFamily } from "@/lib/groceryList";
+import { choicesText, chosenName, cleanChoices, juiceText, openChoices, type Choices } from "@/lib/dishChoices";
 // ─────────────────────────────────────────────────────────────
 // Arrival form — shared types, prices and rules.
 // Every price the guest sees lives here, so the form, the website and the
@@ -93,17 +95,38 @@ export type Flight = {
   boosters: number;
   /** Private plane: no airline or flight number (often known only that day); time is approximate. */
   private?: boolean;
+  /** Anything for the driver or the way, e.g. "Stop at Costco". */
+  note?: string;
 };
 
 /** A dish chosen for a meal. adults/children are only filled in when 2+ dishes of the same
  *  kind are chosen (0 and 0 = everyone eats it). Used to calculate ingredients. */
-export type DishPick = { dish: string; adults: number; children: number };
+export type DishPick = {
+  dish: string;
+  adults: number;
+  children: number;
+  /** For dishes with something to choose (eggs or chicken…), see lib/dishChoices.ts. */
+  choices?: Choices;
+  /** How the group would like it, e.g. "add bacon", "with beans and tortillas". */
+  note?: string;
+};
+
+/** Longest note the guest can write on a transfer, a meal or a dish. */
+export const NOTE_MAX = 300;
+/** A guest's note on one line (" · " and " | " separate things in our summaries). */
+export const cleanNote = (v: unknown) =>
+  typeof v === "string" ? v.replace(/\s*[\n·|]+\s*/g, ", ").replace(/\s+/g, " ").trim().slice(0, NOTE_MAX) : "";
+/** "Note: stop at Costco" · "Nota: …" · "" without a note. */
+export const noteText = (v: unknown, es = false) => {
+  const n = cleanNote(v);
+  return n ? `${es ? "Nota" : "Note"}: ${n}` : "";
+};
 
 export type MealDay = {
   date: string;
-  breakfast: { on: boolean; time: string; savory: DishPick[]; sweet: DishPick[] };
-  lunch: { on: boolean; time: string; dishes: DishPick[] };
-  dinner: { on: boolean; time: string; dishes: DishPick[] };
+  breakfast: { on: boolean; time: string; savory: DishPick[]; sweet: DishPick[]; note?: string };
+  lunch: { on: boolean; time: string; dishes: DishPick[]; note?: string };
+  dinner: { on: boolean; time: string; dishes: DishPick[]; note?: string };
 };
 
 /** Most different dishes the cook can prepare per kind (one cook, limited kitchen equipment). */
@@ -118,7 +141,8 @@ export function toPicks(v: unknown): DishPick[] {
       if (x.trim()) out.push({ dish: x, adults: 0, children: 0 });
     } else if (x && typeof x === "object" && typeof (x as DishPick).dish === "string") {
       const p = x as DishPick;
-      out.push({ dish: p.dish, adults: Math.max(0, Number(p.adults) || 0), children: Math.max(0, Number(p.children) || 0) });
+      const choices = cleanChoices(p.dish, p.choices);
+      out.push({ dish: p.dish, adults: Math.max(0, Number(p.adults) || 0), children: Math.max(0, Number(p.children) || 0), ...(choices ? { choices } : {}), ...(typeof p.note === "string" && p.note ? { note: p.note } : {}) });
     }
   }
   return out;
@@ -136,13 +160,15 @@ export function normalizeAnswers<T extends { meals?: unknown } | null | undefine
   return { ...a, meals };
 }
 
-/** "Huevos Rancheros (3 adults, 1 child)" — the counts only when the guest gave them. */
+/** "Chilaquiles (green salsa, chicken; 3 adults, 1 child; note: add bacon)" — choices, counts and note only when the guest gave them. */
 export function pickText(p: DishPick, es = false): string {
   const parts: string[] = [];
   if (p.adults) parts.push(`${p.adults} ${es ? (p.adults === 1 ? "adulto" : "adultos") : p.adults === 1 ? "adult" : "adults"}`);
   if (p.children) parts.push(`${p.children} ${es ? (p.children === 1 ? "niño" : "niños") : p.children === 1 ? "child" : "children"}`);
-  const name = es ? MENU_ES[p.dish]?.t || p.dish : p.dish;
-  return parts.length ? `${name} (${parts.join(", ")})` : name;
+  const name = chosenName(p, es) || (es ? MENU_ES[p.dish]?.t || p.dish : p.dish);
+  const note = noteText(p.note, es);
+  const extra = [choicesText(p, es), parts.join(", "), note && note.charAt(0).toLowerCase() + note.slice(1)].filter(Boolean).join("; ");
+  return extra ? `${name} (${extra})` : name;
 }
 
 export type DietNeed = { id: string; who: string; tags: string[]; notes: string };
@@ -211,6 +237,8 @@ export type ArrivalAnswers = {
   notes: string;
   /** Properties with a professional chef: what the group would like the chef to know. */
   chefNotes?: string;
+  /** Juice served with every breakfast (JUICES keys in lib/dishChoices.ts), for villas with a cook. */
+  juice?: string[];
   /** The group will choose the dishes later (villas with a cook): the guide can be sent without them. */
   menuLater?: boolean;
   /** The group will choose celebrations & activities later. */
@@ -238,6 +266,14 @@ export type Reservation = {
   language?: string | null;
   /** What the rental includes, chosen by the concierge (see setupOf). */
   setup?: Partial<StaySetup> | null;
+  /** The answers as the concierge last received them (first send, or the last daily summary of changes). */
+  notifiedAnswers?: ArrivalAnswers | null;
+  /** Payment link(s) for the deposit (pasted by the concierge, one per line), and the guest's acceptance of the cancellation policy. */
+  depositLinks?: string | null;
+  depositTermsAt?: string | null;
+  depositTermsName?: string | null;
+  /** Other families in the group who send their own grocery list (billed to the main guest). */
+  groceryFamilies?: GroceryFamily[];
 };
 
 export const DIET_TAGS = [
@@ -415,6 +451,9 @@ export type StaySetup = {
   /** The property's address and Google Maps link, for the guest's arrival email (properties we don't manage). */
   address: string;
   mapsUrl: string;
+  /** Properties we don't manage: who the guest calls for a real emergency at night (their own maintenance). Optional; printed in the itinerary's House Notes. */
+  emergencyName?: string;
+  emergencyPhone?: string;
 };
 
 /** Beyond Traveling's managed villas: what every guide offered before per-rental setups existed. */
@@ -568,6 +607,26 @@ export function menuPending(r: Reservation, a: ArrivalAnswers | null | undefined
   );
 }
 
+/** Breakfasts prepared by the villa's cook: the juice (orange or green) has to be chosen. */
+export function needsJuice(r: Reservation, a: ArrivalAnswers | null | undefined): boolean {
+  const st = setupOf(r);
+  if (!a || !Array.isArray(a.meals) || st.kitchen !== "cook" || !mealOffered(st, a, "breakfast")) return false;
+  return a.meals.some((m) => m.breakfast?.on && m.date !== r.checkIn);
+}
+
+/** Chosen dishes that still need an option (eggs or chicken…), in date order. */
+export function openDishes(r: Reservation, a: ArrivalAnswers | null | undefined): { date: string; meal: "breakfast" | "lunch" | "dinner"; pick: DishPick }[] {
+  const st = setupOf(r);
+  if (!a || !Array.isArray(a.meals) || st.kitchen !== "cook" || a.menuLater) return [];
+  return normalizeAnswers(a).meals.flatMap((m) =>
+    (["breakfast", "lunch", "dinner"] as const).flatMap((meal) => {
+      if (!m[meal].on || !mealOffered(st, a, meal) || m.date === (meal === "breakfast" ? r.checkIn : r.checkOut)) return [];
+      const list = meal === "breakfast" ? [...m.breakfast.savory, ...m.breakfast.sweet] : m[meal].dishes;
+      return list.filter((p) => openChoices(p).length).map((pick) => ({ date: m.date, meal, pick }));
+    })
+  );
+}
+
 /** What the guest still has to decide after sending the guide. */
 export function pendingItems(r: Reservation, a: ArrivalAnswers | null | undefined): ("menu" | "activities")[] {
   if (!a) return [];
@@ -575,6 +634,55 @@ export function pendingItems(r: Reservation, a: ArrivalAnswers | null | undefine
   if (menuPending(r, a)) out.push("menu");
   if (a.activitiesLater) out.push("activities");
   return out;
+}
+
+// ─── Changes and cancellations (Dec 2026) ───────────────────────────────────
+// The guide can be changed until 5 days before arrival; after that, changes go
+// through the concierge. Services already requested or confirmed with a supplier
+// can't be changed from the guide. Free cancellation until 48 h before the service,
+// or 5 days before in high-demand weeks; after that the deposit is kept.
+
+export const GUIDE_CLOSE_DAYS = 5;
+export const guideCloseDate = (r: { checkIn: string }) => addDays(r.checkIn, -GUIDE_CLOSE_DAYS);
+/** Today in Punta Mita (YYYY-MM-DD). */
+export const mxToday = () => new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
+export const guideClosed = (r: { checkIn: string; id?: string }, today = mxToday()) => !String(r.id || "").startsWith("demo") && r.id !== "demo" && today > guideCloseDate(r);
+
+/** Statuses that lock a service in the guide (the concierge already asked the supplier, or it's confirmed). */
+export const LOCKED_STATUSES = ["requested", "confirmed"];
+
+const iso = (d: Date) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+/** Easter Sunday (Gregorian), UTC date. */
+function easter(y: number): Date {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31), day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(y, month - 1, day));
+}
+const plus = (d: Date, n: number) => new Date(d.getTime() + n * 86400_000);
+
+/** High-demand weeks of a year: Thanksgiving, Christmas & New Year, Holy Week & Easter. */
+export function highDemandRanges(y: number): { from: string; to: string; en: string; es: string }[] {
+  const nov1 = new Date(Date.UTC(y, 10, 1));
+  const thanksgiving = plus(nov1, ((4 - nov1.getUTCDay() + 7) % 7) + 21); // 4th Thursday of November
+  const e = easter(y);
+  return [
+    { from: `${y - 1}-12-20`, to: `${y}-01-06`, en: "Christmas & New Year", es: "Navidad y Año Nuevo" },
+    { from: iso(plus(e, -7)), to: iso(plus(e, 7)), en: "Holy Week & Easter", es: "Semana Santa y Pascua" },
+    { from: iso(plus(thanksgiving, -5)), to: iso(plus(thanksgiving, 3)), en: "Thanksgiving", es: "Thanksgiving" },
+    { from: `${y}-12-20`, to: `${y + 1}-01-06`, en: "Christmas & New Year", es: "Navidad y Año Nuevo" },
+  ];
+}
+/** The high-demand week a date falls in, or null. */
+export function highDemandOf(date: string) {
+  const y = Number(date.slice(0, 4));
+  return highDemandRanges(y).find((x) => date >= x.from && date <= x.to) || null;
+}
+/** Last day to cancel or change a service without losing the deposit. */
+export function freeCancelUntil(serviceDate: string): { date: string; highDemand: boolean } {
+  const hd = !!highDemandOf(serviceDate);
+  return { date: addDays(serviceDate, hd ? -5 : -2), highDemand: hd };
 }
 
 /** Plain-text summary for the concierge (Sanity) and the guest's review step. */
@@ -658,7 +766,8 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       return (
         `${d(f.date)} · ${f.party} · ${flightLabel(f, es)} ${f.time ? (f.private ? "~" : `${t("at", "a las")} `) + f.time : t("· time to be confirmed", "· hora por confirmar")} · ${f.people} ${f.people === 1 ? t("person", "persona") : t("people", "personas")} · ${vehicleName(f.vehicle)}` +
         (departure && !f.private ? ` · ${kind(f.intl)}${pickup ? ` · ${t("pickup", "recogida")} ${pickup}` : ""}` : "") +
-        (extras ? ` · ${extras}` : "")
+        (extras ? ` · ${extras}` : "") +
+        (cleanNote(f.note) ? ` · ${noteText(f.note, es)}` : "")
       );
     });
   if (a.transport === "yes") {
@@ -697,6 +806,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     a.diet.map((x) => `${x.who || "?"}: ${[...x.tags.map((tg) => { const k = DIET_TAGS.find((y) => y.key === tg); return k ? (es ? k.es : k.en) : tg; }), x.notes].filter(Boolean).join(", ")}`)
   );
   const mealLines: string[] = [];
+  if (needsJuice(r, a) && juiceText(a.juice)) mealLines.push(`${t("With every breakfast", "Con cada desayuno")}: ${juiceText(a.juice, es)}`);
   const picks = (list: DishPick[]) => list.map((p) => pickText(p, es)).join(", ");
   const st = setupOf(r);
   const chef = st.kitchen === "chef";
@@ -707,13 +817,14 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     const lOn = m.lunch.on && m.date !== r.checkOut && mealOffered(st, a, "lunch");
     const dOn = m.dinner.on && m.date !== r.checkOut && mealOffered(st, a, "dinner");
     const tbd = cook && a.menuLater ? ` – ${t("dishes to be chosen", "platillos por elegir")}` : "";
+    const noteOf = (v?: string) => (cook && cleanNote(v) ? ` – ${noteText(v, es)}` : "");
     if (bOn && chef) parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}`);
     else if (bOn)
       parts.push(
-        `${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}${!m.breakfast.savory.length && !m.breakfast.sweet.length ? tbd : ""}`
+        `${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}${!m.breakfast.savory.length && !m.breakfast.sweet.length ? tbd : ""}${noteOf(m.breakfast.note)}`
       );
-    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : tbd}`);
-    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : tbd}`);
+    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : tbd}${noteOf(m.lunch.note)}`);
+    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : tbd}${noteOf(m.dinner.note)}`);
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }
   add(

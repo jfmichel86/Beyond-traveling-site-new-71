@@ -29,6 +29,40 @@ export const DEMO_PANEL: PanelReservation[] = [
   base("booking-MR-0002", "Daniel Brooks", "Kupuri 29", "2027-02-14", "2027-02-21", { adults: 8, children: 2 }),
   base("booking-BK-0052", "Alex Johnson", "Villa Brezza", "2026-12-19", "2026-12-26", {
     submittedAt: "2026-11-03T15:00:00Z",
+    // Pending emails (local preview of the panel's "Pendientes por correo")
+    followupItems: [
+      { _key: "f1", text: "Quiere llegar a la 1 pm en lugar de 3:45 pm", askedOn: "Dom 20 Dic", source: "email", createdAt: "2026-12-20T15:00:00Z", status: "open", by: "Correo del huésped", at: "2026-12-20T15:00:00Z", history: [{ _key: "h1", status: "open", by: "Correo del huésped", at: "2026-12-20T15:00:00Z" }] },
+      { _key: "f2", text: "Cena en Tuna Blanca el 23 de Dic para 6 personas", askedOn: "Vie 18 Dic", source: "email", createdAt: "2026-12-18T17:00:00Z", status: "waiting", by: "Paloma", at: "2026-12-19T16:00:00Z", history: [{ _key: "h2", status: "open", by: "Correo del huésped", at: "2026-12-18T17:00:00Z" }, { _key: "h3", status: "waiting", by: "Paloma", at: "2026-12-19T16:00:00Z" }] },
+      { _key: "f3", text: "¿La villa tiene cuna?", askedOn: "Jue 17 Dic", source: "email", createdAt: "2026-12-17T17:00:00Z", status: "resolved", by: "Correo de concierge@", at: "2026-12-18T15:00:00Z", history: [{ _key: "h4", status: "open", by: "Correo del huésped", at: "2026-12-17T17:00:00Z" }, { _key: "h5", status: "resolved", by: "Correo de concierge@", at: "2026-12-18T15:00:00Z" }] },
+    ],
+    // Two families in the villa: the main guest's list, plus the other family's (billed to Alex)
+    grocery: {
+      list: {
+        items: [
+          { id: "d1", cat: "Dairy", catEs: "Lácteos", name: "Whole milk", nameEs: "Leche entera", qty: 2, unit: "liters", unitEs: "litros", note: "" },
+          { id: "d2", cat: "Dairy", catEs: "Lácteos", name: "Greek yogurt", nameEs: "Yogurt griego", qty: 4, unit: "cups", unitEs: "vasos", note: "" },
+          { id: "f1", cat: "Fruit", catEs: "Fruta", name: "Bananas", nameEs: "Plátanos", qty: 1, unit: "bunch", unitEs: "racimo", note: "" },
+          { id: "b1", cat: "Drinks", catEs: "Bebidas", name: "Sparkling water", nameEs: "Agua mineral", qty: 12, unit: "bottles", unitEs: "botellas", note: "Topo Chico" },
+        ],
+        party: "4 adultos, 2 niños", allergies: "", requests: "", lang: "en",
+      },
+      sentAt: "2026-12-08T18:00:00Z", firstAt: "2026-12-08T18:00:00Z", times: 1,
+    },
+    groceryFamilies: [
+      {
+        _key: "fam1", code: "demo", name: "Megan Carter", email: "megan@example.com", phone: "+1 555 111 2222", lang: "en", addedAt: "2026-12-05T15:00:00Z",
+        listJson: JSON.stringify({
+          items: [
+            { id: "c1", cat: "Breakfast", catEs: "Desayuno", name: "Oatmeal", nameEs: "Avena", qty: 1, unit: "box", unitEs: "caja", note: "" },
+            { id: "c2", cat: "Snacks", catEs: "Botanas", name: "Tortilla chips", nameEs: "Totopos", qty: 3, unit: "bags", unitEs: "bolsas", note: "" },
+            { id: "c3", cat: "Drinks", catEs: "Bebidas", name: "Almond milk", nameEs: "Leche de almendra", qty: 2, unit: "liters", unitEs: "litros", note: "Sin azúcar" },
+          ],
+          party: "2 adultos, 1 niño", allergies: "Uno de los niños: alergia a nueces", requests: "", lang: "en",
+        }),
+        sentAt: "2026-12-10T17:00:00Z", firstAt: "2026-12-10T17:00:00Z", times: 1,
+      },
+      { _key: "fam2", code: "demo", name: "Rob Ellis", email: "", phone: "+1 555 333 4444", lang: "en", addedAt: "2026-12-12T15:00:00Z" },
+    ],
     generalNotes: "El cumpleaños es de la mamá (Linda), sorpresa: no mencionarlo por WhatsApp.",
     reminders: [{ _key: "r1", at: "2026-10-27T16:00:00Z", kind: "before-14", by: "automático" }],
     summary: "MAIN GUEST: Alex Johnson\nPhone: +1 555 000 0000\nEmail: guest@example.com\nVilla Brezza · Sat, Dec 19, 2026 → Sat, Dec 26, 2026\n\nGROUP (4 adults over 13, 2 children 5–13, 0 under 5)\n…",
