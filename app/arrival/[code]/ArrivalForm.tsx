@@ -61,6 +61,7 @@ import {
   normalizeAnswers,
   setupOf,
   mealIncluded,
+  mealsOut,
   mealOffered,
   cartSeats,
   includedCartsText,
@@ -148,6 +149,21 @@ function DayNote({ label, value, placeholder, onChange }: { label: string; value
     <div className="arr-daynote">
       <span className="iq-label">{label}</span>
       <input className="iq-input" value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+/** Where the group has a meal included in the rent: at the villa, or not that day (then no dishes are asked for). */
+function MealWhere({ title, on, out, onPick, t, breakfast = false }: { title: string; on: boolean; out: boolean; onPick: (atVilla: boolean) => void; t: (en: string, es: string) => string; breakfast?: boolean }) {
+  return (
+    <div role="group" aria-label={title}>
+      <p className="arr-who-title" style={{ margin: "0 0 8px" }}>{title}</p>
+      <div className="arr-chips">
+        <button type="button" aria-pressed={on} className={`arr-chip${on ? " is-on" : ""}`} style={{ minHeight: 44 }} onClick={() => onPick(true)}>{t("At the villa", "En la villa")}</button>
+        <button type="button" aria-pressed={!on && out} className={`arr-chip${!on && out ? " is-on" : ""}`} style={{ minHeight: 44 }} onClick={() => onPick(false)}>
+          {breakfast ? t("No breakfast this day", "Este día no desayunamos aquí") : t("Eating out / not needed", "Comemos fuera / no la necesitamos")}
+        </button>
+      </div>
     </div>
   );
 }
@@ -1239,11 +1255,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
         b: m.date !== r.checkIn && m.breakfast.on && mealOffered(setup, a, "breakfast"),
         l: m.date !== r.checkOut && m.lunch.on && mealOffered(setup, a, "lunch"),
         d: m.date !== r.checkOut && m.dinner.on && mealOffered(setup, a, "dinner"),
+        out: mealsOut(r, a, m),
       }))
-      .filter((x) => x.b || x.l || x.d);
+      .filter((x) => x.b || x.l || x.d || x.out.length);
     // Consecutive days with exactly the same meals are shown once ("Sun 20 – Fri 25")
     const sig = (x: (typeof mealDays)[number]) =>
-      JSON.stringify([x.b && x.m.breakfast.time, x.b && x.m.breakfast.savory, x.b && x.m.breakfast.sweet, x.b && x.m.breakfast.note, x.l && x.m.lunch, x.d && x.m.dinner]);
+      JSON.stringify([x.b && x.m.breakfast.time, x.b && x.m.breakfast.savory, x.b && x.m.breakfast.sweet, x.b && x.m.breakfast.note, x.l && x.m.lunch, x.d && x.m.dinner, x.out]);
     const mealGroups: { first: (typeof mealDays)[number]; last: string; days: number }[] = [];
     for (const x of mealDays) {
       const g = mealGroups[mealGroups.length - 1];
@@ -1480,8 +1497,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   <span>{t("Lunch", "Comida")}</span>
                   <span>{t("Dinner", "Cena")}</span>
                 </div>
-                {mealGroups.map(({ first: { m, b, l, d }, last, days }) => {
-                  const one = (label: string, on: boolean, time: string, text: string, note?: string) =>
+                {mealGroups.map(({ first: { m, b, l, d, out }, last, days }) => {
+                  const one = (label: string, on: boolean, time: string, text: string, note?: string, isOut = false) =>
+                    isOut ? (<span><i className="arr-rv-ml">{label} · </i><span className="arr-rv-soft">{t("Not at the villa", "Fuera de la villa")}</span></span>) :
                     on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}{!chef && cleanNote(note) && <em className="arr-rv-mnote">{noteText(note, es)}</em>}</span>) : (<span className="arr-rv-dash">—</span>);
                   const bText = chef ? t("Menu by the chef", "Menú del chef") : dishNames([...m.breakfast.savory, ...m.breakfast.sweet]) || (specialBreakfast(r, a) ? t("Special breakfast", "Desayuno especial") : "") || t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt");
                   const lText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.lunch.dishes) || t("To be decided", "Por definir");
@@ -1492,9 +1510,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                         {days === 1 ? `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} ${mo(m.date)}` : `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} – ${wd(last)} ${new Date(`${last}T12:00:00`).getDate()} ${mo(last)}`}
                         {days > 1 && <small>{t(`${days} days`, `${days} días`)}</small>}
                       </span>
-                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText, m.breakfast.note)}
-                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText, m.lunch.note)}
-                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText, m.dinner.note)}
+                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText, m.breakfast.note, out.includes("breakfast"))}
+                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText, m.lunch.note, out.includes("lunch"))}
+                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText, m.dinner.note, out.includes("dinner"))}
                     </div>
                   );
                 })}
@@ -2680,10 +2698,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 <div className="arr-card">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <p className="arr-card-title" style={{ marginBottom: 0 }}>{fmtDate(m.date, es)}</p>
-                    <label className="arr-toggle">
-                      <input type="checkbox" checked={m.breakfast.on} onChange={(e) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, on: e.target.checked } }))} />
-                      <span>{t("Breakfast", "Desayuno")}</span>
-                    </label>
+                  </div>
+                  <div className="mt-3">
+                    <MealWhere breakfast title={t("Breakfast", "Desayuno")} on={m.breakfast.on} out={!!m.breakfast.out} t={t} onPick={(v) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, on: v, out: !v } }))} />
                   </div>
                   {prev && prev.breakfast.on && (prev.breakfast.savory.length > 0 || prev.breakfast.sweet.length > 0) && (
                     <button
@@ -2767,8 +2784,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           {ldIncluded.length > 0 && (
             <p className="arr-p">
               {t(
-                `${ldIncluded.length === 2 ? "Lunch and dinner" : ldIncluded[0] === "lunch" ? "Lunch" : "Dinner"} preparation by the ${chef ? "chef" : "cook"} is included (groceries are charged separately). ${chef ? "Just choose the days and times; the chef plans the menu." : "Choose the days, times and dishes."}`,
-                `La preparación de ${ldIncluded.length === 2 ? "comida y cena" : ldIncluded[0] === "lunch" ? "la comida" : "la cena"} por ${chef ? "el chef" : "el cocinero"} está incluida (la despensa se cobra aparte). ${chef ? "Solo elige los días y horarios; el chef planea el menú." : "Elige los días, horarios y platillos."}`
+                `${ldIncluded.length === 2 ? "Lunch and dinner" : ldIncluded[0] === "lunch" ? "Lunch" : "Dinner"} preparation by the ${chef ? "chef" : "cook"} is included (groceries are charged separately). ${chef ? "Just choose the time for each day; the chef plans the menu." : "Choose the time and dishes for each day."} Going out some days? Choose “Eating out / not needed” and you won't need to pick dishes.`,
+                `La preparación de ${ldIncluded.length === 2 ? "comida y cena" : ldIncluded[0] === "lunch" ? "la comida" : "la cena"} por ${chef ? "el chef" : "el cocinero"} está incluida (la despensa se cobra aparte). ${chef ? "Solo elige el horario de cada día; el chef planea el menú." : "Elige el horario y los platillos de cada día."} ¿Algún día van a salir? Elige “Comemos fuera / no la necesitamos” y no tendrán que elegir platillos.`
               )}
             </p>
           )}
@@ -2802,12 +2819,16 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   es={es}
                   status={(k) => {
                     const mm = a.meals[extraIdx[k]];
-                    return (["lunch", "dinner"] as const).some((ml) => mealOffered(setup, a, ml) && mm[ml].on && (chef || a.menuLater || mm[ml].dishes.length)) ? "done" : "";
+                    const offered = (["lunch", "dinner"] as const).filter((ml) => mealOffered(setup, a, ml));
+                    const at = offered.filter((ml) => mm[ml].on);
+                    // Every included meal "eating out": the day is planned too
+                    if (!at.length) return offered.some((ml) => mealIncluded(setup, ml) && mm[ml].out) ? "done" : "";
+                    return at.some((ml) => chef || a.menuLater || mm[ml].dishes.length) ? "done" : "";
                   }}
                 />
                 <div className="arr-card">
                   <p className="arr-card-title">{fmtDate(m.date, es)}</p>
-                  {prev && (prev.lunch.on || prev.dinner.on) && (
+                  {prev && (prev.lunch.on || prev.dinner.on || prev.lunch.out || prev.dinner.out) && (
                     <button
                       type="button"
                       className="arr-copy"
@@ -2835,13 +2856,29 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                           <Locked k={`${meal}-${m.date}`} />
                         </>
                       ) : (<>
+                      {mealIncluded(setup, meal) ? (<>
+                        <MealWhere
+                          title={`${meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")} · ${t("included", "incluida")}`}
+                          on={m[meal].on}
+                          out={!!m[meal].out}
+                          t={t}
+                          onPick={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], on: v, out: !v } }))}
+                        />
+                        {!m[meal].on && m[meal].out && meal === "dinner" && (
+                          <p className="arr-hint" style={{ margin: "8px 0 0" }}>
+                            {a.activities.some((x) => x.activity === "Dinner reservation" && x.slots.some((sl) => sl.date === m.date))
+                              ? t("✓ You asked us for a restaurant reservation.", "✓ Ya nos pediste una reservación en restaurante.")
+                              : t("Want us to book a restaurant? You can ask for it in “Celebrations & activities”, a couple of steps ahead.", "¿Quieres que reservemos un restaurante? Pídelo en “Celebraciones y actividades”, un par de pasos adelante.")}
+                          </p>
+                        )}
+                      </>) : (
                       <label className="arr-toggle">
                         <input type="checkbox" checked={m[meal].on} onChange={(e) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], on: e.target.checked } }))} />
                         <span>
                           {meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")}
-                          {mealIncluded(setup, meal) ? ` · ${t("included", "incluida")}` : ""}
                         </span>
                       </label>
+                      )}
                       {m[meal].on && (
                         <div className="mt-2">
                           <Picker label={t("Time", "Hora")} value={m[meal].time} options={meal === "lunch" ? TIMES.slice(20, 40) : TIMES.slice(44, 64)} placeholder={meal === "lunch" ? "2:00 pm" : "7:30 pm"} onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], time: v } }))} />
@@ -3223,6 +3260,19 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   <input type="checkbox" checked={d.flexible} onChange={(e) => setD({ flexible: e.target.checked, slots: e.target.checked ? [] : d.slots })} />
                   <span>{t("I'm flexible: any day works", "Soy flexible: cualquier día me funciona")}</span>
                 </label>
+                {/* Going to a restaurant on a night the villa's cook also prepares dinner */}
+                {d.activity === "Dinner reservation" && mealIncluded(setup, "dinner") && days.map((day) => {
+                  const k = a.meals.findIndex((m) => m.date === day);
+                  if (k < 0 || !a.meals[k].dinner.on || day === r.checkOut || lockOf(`dinner-${day}`)) return null;
+                  return (
+                    <div key={day} className="arr-who mt-3" style={{ paddingBottom: 12, marginBottom: 0 }}>
+                      <p className="arr-who-sub" style={{ marginTop: 0 }}>{t(`Dinner at the villa is also planned for ${fmtDate(day)}.`, `También hay cena en la villa el ${capDate(fmtDate(day, true))}.`)}</p>
+                      <button type="button" className="arr-chip" style={{ minHeight: 44 }} onClick={() => setMeal(k, (x) => ({ ...x, dinner: { ...x.dinner, on: false, out: true } }))}>
+                        {t("We're eating out: skip dinner at the villa", "Cenamos fuera: quitar la cena en la villa")}
+                      </button>
+                    </div>
+                  );
+                })}
 
                 <span className="iq-label mt-5 block">{isRes ? t("Preferred time", "Hora preferida") : t("Time of day", "Momento del día")}</span>
                 {isRes ? (

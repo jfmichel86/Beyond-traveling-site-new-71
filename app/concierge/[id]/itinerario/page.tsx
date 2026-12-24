@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
+import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, mealsOut, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
 import { checkInMoment, checkOutMoment } from "@/lib/checkInOut";
@@ -179,6 +179,17 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
     const included = includedInRent(s);
     push(iso, { key: s.key, time: fixTimes(time), timeLabel, title: pick(s, "name"), detail, status: included ? undefined : s.status, note: s.notes, off: s.status === "unavailable" || s.status === "cancelled" });
   }
+  // Included meals the group won't have at the villa: the cook knows not to prepare them (unless a restaurant is already listed)
+  for (const m of a?.meals || [])
+    for (const meal of mealsOut(r, a, m)) {
+      if (meal === "dinner" && dated.some((s) => s.sortDate === m.date && s.status !== "unavailable" && s.status !== "cancelled" && s.key.startsWith("act-") && (s.nameEn === "Dinner reservation" || /^Reservaci[oó]n para cenar/i.test(s.name)))) continue;
+      push(m.date, {
+        key: `out-${meal}-${m.date}`,
+        time: "",
+        title: { breakfast: t("Breakfast", "Desayuno"), lunch: t("Lunch", "Comida"), dinner: t("Dinner", "Cena") }[meal],
+        detail: guestVersion ? t("not at the villa", "fuera de la villa") : "fuera de la villa (no se prepara)",
+      });
+    }
   // Check-in and check-out: in every itinerary (lib/checkInOut.ts)
   {
     // Without flights in the guide, use the transfers the concierge added by hand
@@ -283,7 +294,9 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   };
 
   // By time; an arrival without a time still goes first on its day
-  const order = (row: Row) => parseTime(row.time) ?? (row.key === "checkin" ? -0.5 : row.key === "checkout" ? 1999 : null) ?? (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : 2000);
+  // Meals out have no time: they go where the meal would be
+  const outAt = (key: string) => (key.startsWith("out-") ? { breakfast: 540, lunch: 840, dinner: 1170 }[key.split("-")[1]] ?? null : null);
+  const order = (row: Row) => parseTime(row.time) ?? outAt(row.key) ?? (row.key === "checkin" ? -0.5 : row.key === "checkout" ? 1999 : null) ?? (row.key.startsWith("arrival-own") || row.key.startsWith("arr-") ? -1 : 2000);
   const dayList = [...days.entries()]
     .sort(([x], [y]) => (x || "9999").localeCompare(y || "9999"))
     .map(([iso, rows]) => [iso, rows.sort((p, q) => order(p) - order(q))] as const);
