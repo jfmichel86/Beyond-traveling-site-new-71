@@ -124,11 +124,12 @@ export const noteText = (v: unknown, es = false) => {
   return n ? `${es ? "Nota" : "Note"}: ${n}` : "";
 };
 
+/** out = the group said they won't have this meal at the villa (eating out, or not needed); then on is false. */
 export type MealDay = {
   date: string;
-  breakfast: { on: boolean; time: string; savory: DishPick[]; sweet: DishPick[]; note?: string };
-  lunch: { on: boolean; time: string; dishes: DishPick[]; note?: string };
-  dinner: { on: boolean; time: string; dishes: DishPick[]; note?: string };
+  breakfast: { on: boolean; out?: boolean; time: string; savory: DishPick[]; sweet: DishPick[]; note?: string };
+  lunch: { on: boolean; out?: boolean; time: string; dishes: DishPick[]; note?: string };
+  dinner: { on: boolean; out?: boolean; time: string; dishes: DishPick[]; note?: string };
 };
 
 /** Most different dishes the cook can prepare per kind (one cook, limited kitchen equipment). */
@@ -728,6 +729,14 @@ export function openDishes(r: Reservation, a: ArrivalAnswers | null | undefined)
   );
 }
 
+/** Meals included in the rent that the group won't have at the villa that day (the cook doesn't prepare them). */
+export function mealsOut(r: Reservation, a: ArrivalAnswers | null | undefined, m: MealDay): ("breakfast" | "lunch" | "dinner")[] {
+  const st = setupOf(r);
+  return (["breakfast", "lunch", "dinner"] as const).filter(
+    (meal) => !!a && !!m[meal]?.out && !m[meal].on && mealIncluded(st, meal) && m.date !== (meal === "breakfast" ? r.checkIn : r.checkOut)
+  );
+}
+
 /** What the guest still has to decide after sending the guide. */
 export function pendingItems(r: Reservation, a: ArrivalAnswers | null | undefined): ("menu" | "activities")[] {
   if (!a) return [];
@@ -930,6 +939,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
       );
     if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : tbd}${noteOf(m.lunch.note)}`);
     if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : tbd}${noteOf(m.dinner.note)}`);
+    for (const meal of mealsOut(r, a, m)) parts.push(`${{ breakfast: t("Breakfast", "Desayuno"), lunch: t("Lunch", "Comida"), dinner: t("Dinner", "Cena") }[meal]}: ${t("not at the villa", "fuera de la villa")}`);
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }
   add(
