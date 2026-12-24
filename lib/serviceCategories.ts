@@ -29,7 +29,7 @@ const NAME_RULES: [ServiceCategory, RegExp][] = [
   ["carts", /carrito|golf cart/i],
   ["grocery", /despensa|grocer|s[uú]per\b|supermercado/i],
   ["spa", /masaje|massage|\bspa\b|facial|manicure|pedicure|temazcal/i],
-  ["dining", /reservaci[oó]n para cenar|dinner reservation|restaurante|restaurant/i],
+  ["dining", /reservaci[oó]n para (cenar|comer)|(dinner|lunch) reservation|restaurante|restaurant/i],
   ["meals", /cena en la villa|comida en la villa|desayuno|dinner at the villa|lunch at the villa|breakfast|\bchef\b|cociner/i],
   ["celebrations", /celebraci[oó]n|cumplea|aniversario|birthday|anniversary|propuesta|proposal/i],
   ["access", /tarjetas? de acceso|access card/i],

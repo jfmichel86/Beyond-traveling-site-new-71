@@ -799,9 +799,13 @@ export function freeCancelUntil(serviceDate: string): { date: string; highDemand
 /** Quick reservations (not Discover activities): key stored in the answers → label. */
 export const RESERVATION_LABELS: Record<string, { en: string; es: string }> = {
   "Dinner reservation": { en: "Dinner reservation", es: "Reservación para cenar" },
+  "Lunch reservation": { en: "Lunch reservation", es: "Reservación para comer" },
   "Tee time": { en: "Tee time", es: "Horario de golf" },
   "Tennis / padel / pickleball court": { en: "Tennis / padel / pickleball court", es: "Cancha de tenis / pádel / pickleball" },
 };
+
+/** Restaurant reservations and the meal they're for: the guest names the restaurant and pays there. */
+export const RESTAURANT_MEAL: Record<string, "lunch" | "dinner" | undefined> = { "Dinner reservation": "dinner", "Lunch reservation": "lunch" };
 
 export type ItinerarySection = { title: string; note?: string; items: string[] };
 export type Itinerary = {

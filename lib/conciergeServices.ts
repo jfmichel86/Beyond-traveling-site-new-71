@@ -20,6 +20,7 @@ import {
   groupCounts,
   addDays,
   RESERVATION_LABELS,
+  RESTAURANT_MEAL,
   CELEBRATION_EXTRAS,
   flightLabel,
   BABY_ITEMS,
@@ -351,7 +352,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       sortDate: slots[0]?.date || r.checkIn,
       asked: x.flexible ? [] : slots.map((sl) => ({ date: sl.date, time: sl.time || "" })),
       cost: null,
-      charge: x.activity !== "Dinner reservation", // dinners are paid at the restaurant
+      charge: !RESTAURANT_MEAL[x.activity], // paid at the restaurant
     });
   }
 
