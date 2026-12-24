@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/conciergeAuth";
 import { conciergeReady, getReservationById, saveConciergeData } from "@/lib/concierge";
 import { STATUS_ORDER, sortServices, type ConciergeService } from "@/lib/conciergeServices";
+import { parseTime } from "@/lib/arrival";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +50,10 @@ function clean(list: unknown): ConciergeService[] | null {
           }
         : {}),
       ...(/^\d{4}-\d{2}-\d{2}$/.test(str(x.guestChangedAt, 10)) ? { guestChangedAt: str(x.guestChangedAt, 10), guestChangeKind: x.guestChangeKind === "added" ? ("added" as const) : ("changed" as const) } : {}),
+      // Day and time it was booked for
+      ...(/^\d{4}-\d{2}-\d{2}$/.test(str(x.setDate, 10))
+        ? { setDate: str(x.setDate, 10), setTime: parseTime(str(x.setTime, 10)) === null ? "" : str(x.setTime, 10), guestWhen: str(x.guestWhen, 200), guestWhenEn: str(x.guestWhenEn, 200), guestSortDate: str(x.guestSortDate, 10) }
+        : {}),
       ...(cartOf(x.cart) ? { cart: cartOf(x.cart)! } : {}),
       ...(typeof x.nameEn === "string" ? { nameEn: str(x.nameEn, 200), detailEn: str(x.detailEn, 600), whenEn: str(x.whenEn, 200) } : {}),
     });

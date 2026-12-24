@@ -3,14 +3,14 @@
 // GET  /api/concierge/followup?key=…  → { ok, today, groups: [...] }
 //      one group per guest stay (rentals of the same guest with overlapping dates go together),
 //      staying now or arriving in the next 60 days (not archived), with their pending emails list.
-// POST /api/concierge/followup?key=…  { id, add: [{ text, askedOn, until? }], resolve: [{ key }], processedAt }
-//      new things the guest asked by email, items the concierge answered by email, and up to when emails were read.
+// POST /api/concierge/followup?key=…  { id, add: [{ text, askedOn, until? }], resolve: [{ key, reason }], processedAt }
+//      new things the guest asked by email, items no longer pending (reason: contestado | ya_no | panel), and up to when emails were read.
 import { NextResponse } from "next/server";
 import { conciergeReady, getReservationById, listReservations, saveFollowup, type PanelReservation } from "@/lib/concierge";
 import { fmtDate, openDishes, pendingItems } from "@/lib/arrival";
 import { openChoices } from "@/lib/dishChoices";
 import { MENU_ES } from "@/lib/villaDiningMenu";
-import { depositOf, includedInRent, needsDeposit } from "@/lib/conciergeServices";
+import { depositOf, includedInRent, needsDeposit, nextDate } from "@/lib/conciergeServices";
 import { groceryDeadline } from "@/lib/arrivalReminders";
 import { newItem, setStatus, stayGroups } from "@/lib/followup";
 
@@ -32,7 +32,7 @@ function statusOf(r: PanelReservation, prefix: string, today: string) {
   const a = r.answers;
   const live = r.services.filter((s) => !s.guestRemoved && !includedInRent(s) && (s.name || "").trim());
   // A one-day service for a day that already passed is left out (ranges like a golf cart run through the stay)
-  const past = (s: (typeof live)[number]) => !!s.sortDate && s.sortDate < today && !/→/.test(s.when || "");
+  const past = (s: (typeof live)[number]) => !!s.sortDate && nextDate(s, today, r.checkOut) < today && !/→/.test(s.when || "");
   const svc = (st: string) => live.filter((s) => s.status === st && !(st === "pending" && past(s))).map((s) => ({ name: prefix + s.name, when: cap(s.when || ""), detail: s.detail || "" }));
   const open: string[] = [];
   if (!r.submittedAt) open.push(r.draft ? "Guía de llegada empezada pero sin enviar" : "Guía de llegada sin enviar");
@@ -114,14 +114,23 @@ export async function POST(req: Request) {
   if (!authorized(req)) return NextResponse.json({ ok: false }, { status: 401 });
   if (!conciergeReady()) return NextResponse.json({ ok: false, error: "not-configured" }, { status: 503 });
   try {
-    const body = (await req.json().catch(() => null)) as { id?: string; add?: { text?: string; askedOn?: string; until?: string }[]; resolve?: { key?: string }[]; processedAt?: string } | null;
+    const body = (await req.json().catch(() => null)) as { id?: string; add?: { text?: string; askedOn?: string; until?: string }[]; resolve?: { key?: string; reason?: string }[]; processedAt?: string } | null;
     if (!body?.id) return NextResponse.json({ ok: false, error: "id" }, { status: 400 });
     const r = await getReservationById(body.id);
     if (!r) return NextResponse.json({ ok: false }, { status: 404 });
     let items = r.followupItems || [];
+    // Resolved by the daily email review: answered by email, the guest no longer needs it, or confirmed in the panel.
+    // Waiting items too. The panel's "Deshacer" brings any of them back.
+    const BY: Record<string, string> = {
+      contestado: "Revisión automática · contestado por correo",
+      ya_no: "Revisión automática · el huésped ya no lo necesita",
+      panel: "Revisión automática · confirmado en el panel",
+    };
     for (const x of (body.resolve || []).slice(0, 50)) {
       const it = items.find((y) => y._key === x.key);
-      if (it && it.status === "open") items = setStatus(items, it._key, "resolved", "Correo de concierge@");
+      // If a person already undid an automatic resolution of this item, the review leaves it alone
+      const undone = (it?.history || []).some((h) => h.status === "resolved" && /^Revisión automática|^Correo de concierge/.test(h.by));
+      if (it && !undone && (it.status === "open" || it.status === "waiting")) items = setStatus(items, it._key, "resolved", BY[String(x.reason || "")] || BY.contestado);
     }
     for (const x of (body.add || []).slice(0, 30)) {
       const text = String(x.text || "").trim();
