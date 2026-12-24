@@ -62,6 +62,7 @@ import {
   setupOf,
   mealIncluded,
   mealsOut,
+  RESTAURANT_MEAL,
   mealOffered,
   cartSeats,
   includedCartsText,
@@ -118,17 +119,20 @@ export type MenuOptions = {
 /** Quick reservations that aren't Discover activities. */
 const RESERVATIONS: { key: string; en: string; es: string }[] = [
   { key: "Dinner reservation", en: "Dinner reservation", es: "Reservación para cenar" },
+  { key: "Lunch reservation", en: "Lunch reservation", es: "Reservación para comer" },
   { key: "Tee time", en: "Tee time", es: "Horario de golf" },
   { key: "Tennis / padel / pickleball court", en: "Tennis / padel / pickleball court", es: "Cancha de tenis / pádel / pickleball" },
 ];
 const RES_IMG: Record<string, string> = {
   "Dinner reservation": "/discover-punta-mita/activities/res-dinner.jpg",
+  "Lunch reservation": "/discover-punta-mita/activities/res-lunch.jpg",
   "Tee time": "/discover-punta-mita/activities/res-tee-time.jpg",
   "Tennis / padel / pickleball court": "/discover-punta-mita/activities/res-court.jpg",
 };
 
 const RES_DESC: Record<string, L10n> = {
   "Dinner reservation": { en: "We'll book a table at the restaurant you choose.", es: "Reservamos mesa en el restaurante que elijas." },
+  "Lunch reservation": { en: "We'll book a table for lunch at the restaurant or beach club you choose.", es: "Reservamos mesa para comer en el restaurante o club de playa que elijas." },
   "Tee time": { en: "A tee time at Punta Mita's golf courses.", es: "Un horario de salida en los campos de golf de Punta Mita." },
   "Tennis / padel / pickleball court": { en: "A court at the Punta Mita sports facilities.", es: "Una cancha en las instalaciones deportivas de Punta Mita." },
 };
@@ -142,6 +146,12 @@ const TIMES = (() => {
   }
   return out;
 })();
+/** Times offered for each kind of reservation (lunch 12:00–5:00 pm, dinner 5:00–10:30 pm). A time saved before stays in the list. */
+const timesFor = (activity: string, current = "") => {
+  const meal = RESTAURANT_MEAL[activity];
+  const list = meal === "dinner" ? TIMES.slice(44, 67) : meal === "lunch" ? TIMES.slice(24, 45) : TIMES;
+  return current && !list.some((o) => o.value === current) ? [...TIMES.filter((o) => o.value === current), ...list] : list;
+};
 
 // ── An optional note for the chef about one day (chef villas) ─────────────
 function DayNote({ label, value, placeholder, onChange }: { label: string; value: string; placeholder: string; onChange: (v: string) => void }) {
@@ -1189,7 +1199,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const days = x0.slots.filter((sl) => sl.date);
     const when = x0.flexible ? t("Any day", "Cualquier día") : days.length ? days.map((sl) => short(sl.date)).join(t(" or ", " o ")) : t("Dates to confirm", "Fechas por confirmar");
     const time = days[0]?.time ? slotTime(days[0].time, es) : "";
-    return [when, time, x0.people ? t(`${x0.people} ${x0.people === "1" ? "person" : "people"}`, `${x0.people} ${x0.people === "1" ? "persona" : "personas"}`) : ""].filter(Boolean).join(" · ");
+    return [RESTAURANT_MEAL[x0.activity] ? x0.notes.trim() : "", when, time, x0.people ? t(`${x0.people} ${x0.people === "1" ? "person" : "people"}`, `${x0.people} ${x0.people === "1" ? "persona" : "personas"}`) : ""].filter(Boolean).join(" · ");
   };
   const openAct = (x0: ActivityRequest) =>
     !locked.some((l) => l.key === `act-${x0.id}`) && setActDraft({ req: { ...x0, slots: x0.slots.map((sl) => ({ ...sl })) }, time: x0.slots[0]?.time || "", isNew: false });
@@ -1738,8 +1748,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     }
     if (s === 3 && missingChoice()) return missingChoice();
     if (s === 5) {
-      if (a.activities.some((x) => x.activity === "Dinner reservation" && !x.notes.trim()))
-        return t("Please tell us which restaurant you'd like for your dinner reservation.", "Cuéntanos qué restaurante prefieres para tu reservación de cena.");
+      if (a.activities.some((x) => RESTAURANT_MEAL[x.activity] && !x.notes.trim()))
+        return t("Please tell us which restaurant you'd like for your reservation.", "Cuéntanos qué restaurante prefieres para tu reservación.");
     }
     return "";
   };
@@ -2864,9 +2874,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                           t={t}
                           onPick={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], on: v, out: !v } }))}
                         />
-                        {!m[meal].on && m[meal].out && meal === "dinner" && (
+                        {!m[meal].on && m[meal].out && (
                           <p className="arr-hint" style={{ margin: "8px 0 0" }}>
-                            {a.activities.some((x) => x.activity === "Dinner reservation" && x.slots.some((sl) => sl.date === m.date))
+                            {a.activities.some((x) => RESTAURANT_MEAL[x.activity] === meal && x.slots.some((sl) => sl.date === m.date))
                               ? t("✓ You asked us for a restaurant reservation.", "✓ Ya nos pediste una reservación en restaurante.")
                               : t("Want us to book a restaurant? You can ask for it in “Celebrations & activities”, a couple of steps ahead.", "¿Quieres que reservemos un restaurante? Pídelo en “Celebraciones y actividades”, un par de pasos adelante.")}
                           </p>
@@ -3081,7 +3091,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
           <h2 className="arr-h2">{t("Activities & reservations", "Actividades y reservaciones")}</h2>
           {policy}
-          <p className="arr-p">{t("Tap anything you'd like to do, choose your preferred days, and your concierge will confirm availability, times and prices.", "Toca lo que te gustaría hacer, elige tus días preferidos y tu concierge confirmará disponibilidad, horarios y precios.")}</p>
+          <p className="arr-p">{t("Tap anything you'd like to do, choose your preferred days, and your concierge will confirm availability, times and prices. You can ask for the same activity more than once.", "Toca lo que te gustaría hacer, elige tus días preferidos y tu concierge confirmará disponibilidad, horarios y precios. Puedes pedir la misma actividad más de una vez.")}</p>
 
           {a.activities.length > 0 && (
             <div className="arr-reqs">
@@ -3132,36 +3142,44 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   return (cat?.activities || []).map((act) => ({ key: act.title.en, category: cat!.title.en, name: es ? act.title.es : act.title.en, img: act.image !== cat!.image ? act.image : "", desc: act.desc ? (es ? act.desc.es : act.desc.en) : "" }));
                 })()
             ).map((it) => {
-              const added = a.activities.find((x) => x.activity === it.key);
+              const mine = a.activities.filter((x) => x.activity === it.key);
+              // Always a new request: the same activity can be booked several times (two boat trips, three dinners)
+              const addNew = () =>
+                setActDraft({
+                  req: { id: rid(), category: it.category, activity: it.key, option: "", flexible: false, slots: [], people: String(groupSize), notes: "" },
+                  time: "",
+                  isNew: true,
+                });
               return (
-                <button
-                  key={it.key}
-                  type="button"
-                  className={`arr-act${added ? " is-on" : ""}`}
-                  onClick={() =>
-                    added
-                      ? openAct(added)
-                      : setActDraft({
-                          req: { id: rid(), category: it.category, activity: it.key, option: "", flexible: false, slots: [], people: String(groupSize), notes: "" },
-                          time: "",
-                          isNew: true,
-                        })
-                  }
-                >
-                  {it.img && (
-                    <span className="arr-act-img">
-                      <Image src={it.img} alt="" fill sizes="(min-width: 640px) 290px, 90vw" className="object-cover" />
-                      {added && <span className="arr-dish-check" aria-hidden="true">✓</span>}
+                <div key={it.key} className={`arr-act${mine.length ? " is-on" : ""}`}>
+                  <button type="button" className="arr-act-main" onClick={addNew} aria-label={mine.length ? t(`Add another: ${it.name}`, `Agregar otra: ${it.name}`) : undefined}>
+                    {it.img && (
+                      <span className="arr-act-img">
+                        <Image src={it.img} alt="" fill sizes="(min-width: 640px) 290px, 90vw" className="object-cover" />
+                        {mine.length > 0 && <span className="arr-dish-check" aria-hidden="true">{mine.length > 1 ? mine.length : "✓"}</span>}
+                      </span>
+                    )}
+                    <span className="arr-act-body">
+                      <span className="arr-act-name">{it.name}</span>
+                      {it.desc && <span className="arr-act-desc">{it.desc}</span>}
+                      {!mine.length && <span className="arr-act-add">{t("+ Add", "+ Agregar")}</span>}
                     </span>
+                  </button>
+                  {mine.length > 0 && (
+                    <div className="arr-act-mine">
+                      {mine.map((x) => {
+                        const text = [x.option && actTitle(x).split(" · ")[0], actSummary(x)].filter(Boolean).join(" · ");
+                        return (
+                          <p key={x.id} className="arr-act-row">
+                            <span>✓ {text}</span>
+                            {!lockOf(`act-${x.id}`) && <button type="button" className="arr-link" aria-label={`${t("Edit", "Editar")}: ${text}`} onClick={() => openAct(x)}>{t("Edit", "Editar")}</button>}
+                          </p>
+                        );
+                      })}
+                      <button type="button" className="arr-act-more" onClick={addNew}>{t("+ Add another", "+ Agregar otra")}</button>
+                    </div>
                   )}
-                  <span className="arr-act-body">
-                    <span className="arr-act-name">{it.name}</span>
-                    {it.desc && <span className="arr-act-desc">{it.desc}</span>}
-                    <span className="arr-act-add">
-                      {added ? <>✓ {t("Requested", "Solicitada")} · <span className="arr-act-sum">{actSummary(added)}</span></> : t("+ Add", "+ Agregar")}
-                    </span>
-                  </span>
-                </button>
+                </div>
               );
             })}
           </div>
@@ -3190,7 +3208,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             const act = menus.discover.flatMap((c) => c.activities).find((v) => v.title.en === d.activity);
             const isRes = d.category === "Reservations";
             const days = d.slots.map((sl) => sl.date).filter(Boolean);
-            const needsRestaurant = d.activity === "Dinner reservation" && !d.notes.trim();
+            const restMeal = RESTAURANT_MEAL[d.activity];
+            const needsRestaurant = !!restMeal && !d.notes.trim();
+            const others = a.activities.filter((x) => x.activity === d.activity && x.id !== d.id);
             const canSave = (d.flexible || days.length > 0) && !needsRestaurant;
             const save = () => {
               if (!canSave) return;
@@ -3225,6 +3245,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   </span>
                 )}
                 {desc && <p className="arr-modal-desc" style={{ marginTop: 0 }}>{desc}</p>}
+                {actDraft.isNew && others.length > 0 && (
+                  <div className="arr-who mt-3" style={{ paddingBottom: 10, marginBottom: 0 }}>
+                    <p className="arr-who-sub" style={{ margin: 0 }}><b>{t("This is an additional request. You already have:", "Esta es una solicitud adicional. Ya tienes:")}</b></p>
+                    {others.map((x) => <p key={x.id} className="arr-who-sub" style={{ margin: "2px 0 0" }}>{[x.option && actTitle(x).split(" · ")[0], actSummary(x)].filter(Boolean).join(" · ")}</p>)}
+                  </div>
+                )}
                 {act && act.options.length > 0 && (
                   <>
                     <span className="iq-label mt-4 block">{t("Which experience? (optional)", "¿Qué experiencia? (opcional)")}</span>
@@ -3243,8 +3269,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
 
                 <div className="arr-kind-head mt-5">
                   <span className="iq-label">{t("Preferred days", "Días preferidos")}</span>
-                  <span className="arr-kind-count">{t("Choose up to 3", "Elige hasta 3")}</span>
+                  <span className="arr-kind-count">{t("Up to 3 options", "Hasta 3 opciones")}</span>
                 </div>
+                <p className="arr-hint" style={{ margin: "0 0 8px" }}>{t("We'll book one of these days. To do it more than once, add another request afterwards.", "Reservaremos uno de estos días. Si quieres hacerlo más de una vez, agrega otra solicitud después.")}</p>
                 {!d.flexible && (
                   <DayPick
                     days={stayDates}
@@ -3260,15 +3287,15 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   <input type="checkbox" checked={d.flexible} onChange={(e) => setD({ flexible: e.target.checked, slots: e.target.checked ? [] : d.slots })} />
                   <span>{t("I'm flexible: any day works", "Soy flexible: cualquier día me funciona")}</span>
                 </label>
-                {/* Going to a restaurant on a night the villa's cook also prepares dinner */}
-                {d.activity === "Dinner reservation" && mealIncluded(setup, "dinner") && days.map((day) => {
+                {/* Going to a restaurant on a day the villa's cook also prepares that meal */}
+                {restMeal && mealIncluded(setup, restMeal) && days.map((day) => {
                   const k = a.meals.findIndex((m) => m.date === day);
-                  if (k < 0 || !a.meals[k].dinner.on || day === r.checkOut || lockOf(`dinner-${day}`)) return null;
+                  if (k < 0 || !a.meals[k][restMeal].on || day === r.checkOut || lockOf(`${restMeal}-${day}`)) return null;
                   return (
                     <div key={day} className="arr-who mt-3" style={{ paddingBottom: 12, marginBottom: 0 }}>
-                      <p className="arr-who-sub" style={{ marginTop: 0 }}>{t(`Dinner at the villa is also planned for ${fmtDate(day)}.`, `También hay cena en la villa el ${capDate(fmtDate(day, true))}.`)}</p>
-                      <button type="button" className="arr-chip" style={{ minHeight: 44 }} onClick={() => setMeal(k, (x) => ({ ...x, dinner: { ...x.dinner, on: false, out: true } }))}>
-                        {t("We're eating out: skip dinner at the villa", "Cenamos fuera: quitar la cena en la villa")}
+                      <p className="arr-who-sub" style={{ marginTop: 0 }}>{restMeal === "dinner" ? t(`Dinner at the villa is also planned for ${fmtDate(day)}.`, `También hay cena en la villa el ${capDate(fmtDate(day, true))}.`) : t(`Lunch at the villa is also planned for ${fmtDate(day)}.`, `También hay comida en la villa el ${capDate(fmtDate(day, true))}.`)}</p>
+                      <button type="button" className="arr-chip" style={{ minHeight: 44 }} onClick={() => setMeal(k, (x) => ({ ...x, [restMeal]: { ...x[restMeal], on: false, out: true } }))}>
+                        {restMeal === "dinner" ? t("We're eating out: skip dinner at the villa", "Cenamos fuera: quitar la cena en la villa") : t("We're eating out: skip lunch at the villa", "Comemos fuera: quitar la comida en la villa")}
                       </button>
                     </div>
                   );
@@ -3279,7 +3306,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   <Picker
                     label=""
                     value={actDraft.time}
-                    options={[{ value: "", label: t("Any time", "Cualquier hora") }, ...TIMES]}
+                    options={[{ value: "", label: t("Any time", "Cualquier hora") }, ...timesFor(d.activity, actDraft.time)]}
                     placeholder={t("Any time", "Cualquier hora")}
                     onChange={(v) => setD({ slots: d.slots.map((sl) => ({ ...sl, time: v })) }, v)}
                   />
@@ -3308,8 +3335,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 </div>
 
                 <div className="iq-field mt-2">
-                  <span className="iq-label">{d.activity === "Dinner reservation" ? t("Preferred restaurant *", "Restaurante de tu preferencia *") : t("Notes (optional)", "Notas (opcional)")}</span>
-                  <input className="iq-input" value={d.notes} placeholder={d.activity === "Dinner reservation" ? t("e.g. Café des Artistes", "ej. Café des Artistes") : t("Anything we should know", "Algo que debamos saber")} onChange={(e) => setD({ notes: e.target.value })} />
+                  <span className="iq-label">{restMeal ? t("Preferred restaurant *", "Restaurante de tu preferencia *") : t("Notes (optional)", "Notas (opcional)")}</span>
+                  <input className="iq-input" value={d.notes} placeholder={restMeal ? t("e.g. Café des Artistes", "ej. Café des Artistes") : t("Anything we should know", "Algo que debamos saber")} onChange={(e) => setD({ notes: e.target.value })} />
                 </div>
                 {!canSave && (
                   <p className="arr-hint" style={{ margin: "4px 0 0" }}>

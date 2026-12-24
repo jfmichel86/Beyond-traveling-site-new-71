@@ -19,7 +19,7 @@ import {
   type ConciergeService,
 } from "@/lib/conciergeServices";
 import type { GuideState } from "../data";
-import type { StaySetup } from "@/lib/arrival";
+import { RESTAURANT_MEAL, type StaySetup } from "@/lib/arrival";
 import SetupCard from "./SetupCard";
 import StatusSelect from "../StatusSelect";
 import BookingPicker, { BookingCell } from "../BookingPicker";
@@ -139,7 +139,8 @@ export default function ReservationPanel(p: Props) {
       sub: "incluidos en la renta · siempre con fruta, jugo, café, granola y yogurt", open: "Ver el menú de cada día", close: "Ocultar el menú de cada día", cost: false, menu: true,
     },
     {
-      id: "dinners", title: "Reservaciones para cenar", test: (x) => x.key.startsWith("act-") && (x.nameEn === "Dinner reservation" || /^Reservaci[oó]n para cenar/i.test(x.name)),
+      id: "dinners", title: "Reservaciones en restaurantes", test: (x) => x.key.startsWith("act-") && (!!RESTAURANT_MEAL[x.nameEn || ""] || /^Reservaci[oó]n para (cenar|comer)/i.test(x.name)),
+      label: (x) => (/comer|lunch/i.test(x.name) ? "Comida" : "Cena"),
       one: "reservación", many: "reservaciones", sub: "se pagan en el restaurante", open: "Ver cada reservación", close: "Ocultar las reservaciones", cost: false,
     },
   ];

@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, mealsOut, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
+import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, mealsOut, RESTAURANT_MEAL, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
 import { checkInMoment, checkOutMoment } from "@/lib/checkInOut";
@@ -182,7 +182,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   // Included meals the group won't have at the villa: the cook knows not to prepare them (unless a restaurant is already listed)
   for (const m of a?.meals || [])
     for (const meal of mealsOut(r, a, m)) {
-      if (meal === "dinner" && dated.some((s) => s.sortDate === m.date && s.status !== "unavailable" && s.status !== "cancelled" && s.key.startsWith("act-") && (s.nameEn === "Dinner reservation" || /^Reservaci[oó]n para cenar/i.test(s.name)))) continue;
+      if (meal !== "breakfast" && dated.some((s) => s.sortDate === m.date && s.status !== "unavailable" && s.status !== "cancelled" && s.key.startsWith("act-") && (RESTAURANT_MEAL[s.nameEn || ""] === meal || (meal === "dinner" ? /^Reservaci[oó]n para cenar/i : /^Reservaci[oó]n para comer/i).test(s.name)))) continue;
       push(m.date, {
         key: `out-${meal}-${m.date}`,
         time: "",
