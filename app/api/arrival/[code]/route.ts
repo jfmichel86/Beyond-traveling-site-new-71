@@ -21,8 +21,8 @@ function keepLocked(prev: ArrivalAnswers | null | undefined, next: ArrivalAnswer
     for (const o of oldList) if (isLocked(`${prefix}${o.id}`) && !out.some((x) => x.id === o.id)) out.push(o);
     return out;
   };
-  const lockedMeal = <T extends { on: boolean; out?: boolean; time: string; dishes: unknown[]; note?: string }>(old: T, now: T): T =>
-    dishesOpen && old.on && now?.dishes?.length ? { ...old, dishes: now.dishes, note: now.note } : old;
+  const lockedMeal = <T extends { on: boolean; out?: boolean; time: string; dishes: unknown[]; note?: string; few?: unknown }>(old: T, now: T): T =>
+    dishesOpen && old.on && now?.dishes?.length ? { ...old, dishes: now.dishes, note: now.note, few: now.few } : old;
   const meals = (next.meals || []).map((m) => {
     const old = (prev.meals || []).find((x) => x.date === m.date);
     if (!old) return m;
@@ -58,9 +58,13 @@ export async function POST(req: Request, { params }: { params: { code: string } 
 
   let answers: ArrivalAnswers;
   let lang: "en" | "es" = "en";
+  let seenSections: string[] | null = null; // what the guest's page let them edit when they opened it
+  let seenLocked: string[] | null = null;
   try {
-    const body = JSON.parse(raw) as { answers: ArrivalAnswers; lang?: string };
+    const body = JSON.parse(raw) as { answers: ArrivalAnswers; lang?: string; sections?: unknown; locked?: unknown };
     answers = body.answers;
+    if (Array.isArray(body.sections)) seenSections = body.sections.map(String).slice(0, 10);
+    if (Array.isArray(body.locked)) seenLocked = body.locked.map(String).slice(0, 300);
     if (body.lang === "es") lang = "es";
     if (!answers || typeof answers !== "object" || !answers.main || !Array.isArray(answers.people)) throw new Error();
   } catch {
@@ -80,8 +84,20 @@ export async function POST(req: Request, { params }: { params: { code: string } 
     const open = openFor(reservation);
     if (guideClosed(reservation) && !open) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
     const sections = Array.isArray(open) && reservation.answers ? open : null;
+    // The concierge closed one of the sections while the guest was editing: nothing is saved and the guest is told
+    if (sections && (!seenSections || seenSections.some((x) => !(sections as string[]).includes(x)))) return NextResponse.json({ ok: false, error: "sections" }, { status: 409 });
     if (sections) answers = onlySections(reservation.answers!, answers, sections); // anything else stays as it was
+    const sent = answers;
     answers = keepLocked(reservation.answers, answers, reservation.services || [], !!sections?.includes("meals"));
+    // A service requested or confirmed while the guest was editing it stays as it was: the guest is told
+    const newlyLocked = (reservation.services || []).filter((s) => s.source !== "manual" && !s.guestRemoved && LOCKED_STATUSES.includes(s.status) && seenLocked && !seenLocked.includes(s.key)).map((s) => s.key);
+    const itemOf = (x: ArrivalAnswers, key: string) => {
+      const [, kind, id] = /^([a-z]+)-(.+)$/.exec(key) || [];
+      const list = { arr: x.arrivals, dep: x.departures, cart: x.carts, cel: x.celebrations, act: x.activities }[kind || ""] as { id: string }[] | undefined;
+      const day = (x.meals || []).find((m) => m.date === id);
+      return JSON.stringify(kind === "lunch" ? day?.lunch : kind === "dinner" ? day?.dinner : (list || []).find((y) => id === y.id || id?.startsWith(`${y.id}-`)) ?? null);
+    };
+    const kept = newlyLocked.some((k) => itemOf(sent, k) !== itemOf(answers, k));
     const summary = summarize(reservation, answers);
     // Sent before? Then this is a change. The concierge gets the day's changes in one summary
     // (cron change-digest, 6 pm), so a guest who changes things several times in a day sends one email.
@@ -112,7 +128,7 @@ export async function POST(req: Request, { params }: { params: { code: string } 
       if (/@/.test(email))
         await sendViaSheet({ email, subject: guestSubject, html: guestHtml, text: guestSummary, bookingId, thread: "guest", guestEmail: reservation.email || email }).catch((err) => console.error(err));
     }
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, ...(kept ? { kept: true } : {}) });
   } catch (err) {
     console.error(err);
     return NextResponse.json({ ok: false, error: "save-failed" }, { status: 500 });

@@ -145,6 +145,8 @@
 .mr-villa .arr-who { border: 1px solid var(--sand); background: var(--cream); padding: 12px 14px 4px; margin: 6px 0 12px; }
 .mr-villa .arr-who-title { font-family: var(--font-inter, Inter), sans-serif; font-size: 14px; font-weight: 500; color: var(--deep-ocean); }
 .mr-villa .arr-who-sub { font-family: var(--font-inter, Inter), sans-serif; font-size: 12.5px; line-height: 1.55; color: var(--charcoal-light); margin: 2px 0 8px; }
+.mr-villa .arr-who-total { font-family: var(--font-inter, Inter), sans-serif; font-size: 13px; font-weight: 500; color: #1F6B3A; border-top: 1px solid var(--sand-dark); margin: 6px 0 0; padding: 10px 0; }
+.mr-villa .arr-who-total.is-short { color: #8A4B12; }
 .mr-villa .arr-who-dish { border-top: 1px solid var(--sand-dark); padding: 8px 0 4px; }
 .mr-villa .arr-who-name { font-family: var(--font-inter, Inter), sans-serif; font-size: 13.5px; font-weight: 500; color: var(--charcoal); }
 .mr-villa .arr-who-counters { display: grid; grid-template-columns: 1fr; column-gap: 24px; }

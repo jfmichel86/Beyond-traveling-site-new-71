@@ -62,6 +62,7 @@ import {
   setupOf,
   mealIncluded,
   mealsOut,
+  fewText,
   RESTAURANT_MEAL,
   mealOffered,
   cartSeats,
@@ -567,6 +568,22 @@ function DishGrid({
                     </div>
                   </div>
                 ))}
+                {(() => {
+                  const ad = chosen.reduce((s, p) => s + p.adults, 0), ch = chosen.reduce((s, p) => s + p.children, 0);
+                  const of = group.adults + group.children;
+                  const missA = group.adults - ad, missC = group.children - ch;
+                  const miss = [
+                    missA > 0 ? t(`${missA} ${missA === 1 ? "adult" : "adults"}`, `${missA} ${missA === 1 ? "adulto" : "adultos"}`) : "",
+                    missC > 0 ? t(`${missC} ${missC === 1 ? "child" : "children"}`, `${missC} ${missC === 1 ? "niño" : "niños"}`) : "",
+                  ].filter(Boolean).join(t(" and ", " y "));
+                  return (
+                    <p className={`arr-who-total${miss ? " is-short" : ""}`} aria-live="polite">
+                      {miss
+                        ? t(`${ad + ch} of ${of} people have a dish. Missing: ${miss}.`, `${ad + ch} de ${of} personas tienen platillo. ${missA + missC === 1 ? "Falta" : "Faltan"}: ${miss}.`)
+                        : t(`✓ All ${of} people have a dish.`, `✓ Las ${of} personas tienen platillo.`)}
+                    </p>
+                  );
+                })()}
               </div>
             )}
           </div>
@@ -956,7 +973,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const [sent, setSent] = useState<"" | "ok" | "demo">(r.submittedAt ? "ok" : "");
   const [error, setError] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
+  const [askFew, setAskFew] = useState(false); // meals where not everyone has a dish: fix it, or say it's correct
   const [justSent, setJustSent] = useState(false);
+  const [kept, setKept] = useState(false); // a service was confirmed while the guest was editing it: that one stayed as it was
 
   // Demo only: /arrival/demo?sample=large opens the review page filled with a very large sample guide
   const largeSample = (base: ArrivalAnswers): ArrivalAnswers => {
@@ -1077,6 +1096,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     setA((x) => fn(x));
     setError("");
     setStepError("");
+    setAskFew(false);
   };
 
   // A day's note for the chef is kept as its own line in chefNotes ("dom 27 de dic · comida y cena: …"),
@@ -1115,9 +1135,13 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const dishLabel = (dish: string) => { const o = [...menus.savory, ...menus.sweet, ...menus.lunch, ...menus.dinner].find((x) => x.value === dish); return o ? t(o.label, o.labelEs || o.label) : dish; };
   const setMeal = (i: number, fn: (m: MealDay) => MealDay) => up((x) => ({ ...x, meals: x.meals.map((y, j) => (j === i ? fn(y) : y)) }));
   const eaters = { adults: counts.adults + counts.unknown, children: counts.children + counts.under5 };
+  // Continue is always on screen, but its message is at the end of the page: bring it into view
+  useEffect(() => {
+    if (askFew || stepError) document.getElementById(askFew ? "arr-few" : "arr-step-error")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [askFew, stepError]);
   // Nobody can be counted for a dish beyond the group's own size (e.g. after removing a guest)
   useEffect(() => {
-    if (!loaded) return;
+    if (!loaded || (opened && !mealsOpened)) return; // meals not opened: they stay as they were sent
     const fit = (m: MealDay): MealDay => {
       const sv = fitPicks(m.breakfast.savory, savorySections, eaters);
       const sw = fitPicks(m.breakfast.sweet, sweetSections, eaters);
@@ -1167,26 +1191,84 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       const ch = picks.filter((p) => sec.options.some((o) => o.value === p.dish));
       return ch.length >= 2 && ch.some((p) => !p.adults && !p.children);
     });
-  /** Meals with two dishes of a kind whose people add up to fewer than the group (e.g. someone was added later). */
-  const uneven = (() => {
-    const size = eaters.adults + eaters.children;
-    const short = (picks: DishPick[], secs: DishSection[]) => {
-      for (const sec of secs) {
-        if (sec.counts === false || sec.limit === null) continue;
-        const ch = picks.filter((p) => sec.options.some((o) => o.value === p.dish));
-        const n = ch.reduce((sum, p) => sum + p.adults + p.children, 0);
-        if (ch.length >= 2 && n < size) return n;
-      }
-      return null;
+  /** Meals with two dishes of a kind whose people add up to fewer than the group (nobody counted twice, so never more). */
+  const size = eaters.adults + eaters.children;
+  const uneven = !cook || a.menuLater ? [] : a.meals.flatMap((m) =>
+    (["breakfast", "lunch", "dinner"] as const).flatMap((meal) => {
+      if (!m[meal].on || !mealOffered(setup, a, meal) || m.date === (meal === "breakfast" ? r.checkIn : r.checkOut)) return [];
+      if (!mealsOpened && lockOf(`${meal}-${m.date}`)) return []; // can't be changed here
+      const parts: [DishPick[], DishSection[]][] = meal === "breakfast" ? [[m.breakfast.savory, savorySections], [m.breakfast.sweet, sweetSections]] : [[m[meal].dishes, extraSections(meal)]];
+      const kinds = parts.flatMap(([picks, secs]) =>
+        secs.flatMap((sec) => {
+          if (sec.counts === false || sec.limit === null) return [];
+          const ch = picks.filter((p) => sec.options.some((o) => o.value === p.dish));
+          const n = ch.reduce((sum, p) => sum + p.adults + p.children, 0);
+          return ch.length >= 2 && n < size ? [{ k: sec.key, n, label: sec.label }] : [];
+        })
+      );
+      // The confirmation is for these numbers only: if they change, we ask again
+      return kinds.length ? [{ date: m.date, meal, kinds, sig: `${m.date}|${meal}|${kinds.map((x) => `${x.k}:${x.n}/${size}`).join(",")}` }] : [];
+    })
+  );
+  const pendingFew = uneven.filter((x) => !(a.fewOk || []).includes(x.sig));
+  const fewOf = (date: string, meal: string) => {
+    const x = uneven.find((y) => y.date === date && y.meal === meal);
+    return x ? fewText({ of: size, kinds: x.kinds }, es) : "";
+  };
+  /** The answers to send, with those meals marked for the cook. */
+  const withFew = (x: ArrivalAnswers): ArrivalAnswers => ({
+    ...x,
+    meals: x.meals.map((m) => {
+      const of = (meal: "breakfast" | "lunch" | "dinner") => {
+        const u = uneven.find((y) => y.date === m.date && y.meal === meal);
+        return u ? { of: size, kinds: u.kinds.map(({ k, n }) => ({ k, n })) } : undefined;
+      };
+      // Meals that can't be changed here keep what they had
+      const mark = <T extends { few?: unknown }>(meal: "breakfast" | "lunch" | "dinner", v: T): T => (!mealsOpened && lockOf(`${meal}-${m.date}`) ? v : { ...v, few: of(meal) });
+      return { ...m, breakfast: mark("breakfast", m.breakfast), lunch: mark("lunch", m.lunch), dinner: mark("dinner", m.dinner) };
+    }),
+  });
+  const fixMeal = (x: { date: string; meal: string }) => {
+    const jump = () => {
+      if (x.meal === "breakfast") goDay(setBDay, breakfastIdx.findIndex((j) => a.meals[j].date === x.date), "arr-breakfast");
+      else goDay(setLDay, extraIdx.findIndex((j) => a.meals[j].date === x.date), "arr-extra");
     };
-    return a.meals.flatMap((m) =>
-      (["breakfast", "lunch", "dinner"] as const).flatMap((meal) => {
-        if (!m[meal].on || !mealOffered(setup, a, meal) || m.date === (meal === "breakfast" ? r.checkIn : r.checkOut)) return [];
-        const n = meal === "breakfast" ? short(m.breakfast.savory, savorySections) ?? short(m.breakfast.sweet, sweetSections) : short(m[meal].dishes, extraSections(meal));
-        return n === null ? [] : [{ date: m.date, meal, n }];
-      })
-    );
-  })();
+    setAskFew(false);
+    setError("");
+    if (step === 3) jump();
+    else { go(3); setTimeout(jump, 400); }
+  };
+  const fewList = (
+    <span className="arr-reqs" style={{ display: "block", margin: "12px 0" }}>
+      {pendingFew.map((x) => (
+        <span key={x.sig} className="arr-req">
+          <span className="min-w-0">
+            <span className="arr-req-title" style={{ display: "block" }}>{capDate(fmtDate(x.date, es))} · {x.meal === "breakfast" ? t("Breakfast", "Desayuno") : x.meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")}</span>
+            <span className="arr-req-sub" style={{ display: "block" }}>{x.kinds.map((y) => `${y.label}: ${t(`${y.n} of ${size} people`, `${y.n} de ${size} personas`)}`).join(" · ")}</span>
+          </span>
+          <button type="button" className="arr-link" style={{ minHeight: 44, flexShrink: 0, background: "none" }} aria-label={`${t("Fix it", "Corregir")}: ${capDate(fmtDate(x.date, es))}`} onClick={() => fixMeal(x)}>{t("Fix it", "Corregir")}</button>
+        </span>
+      ))}
+    </span>
+  );
+  const fewBox = askFew && pendingFew.length > 0 && (
+    <div className="arr-note mt-6" role="alert" id="arr-few">
+      <b>{t("In these meals, not everyone in your group has a dish:", "En estas comidas, no todos en tu grupo tienen platillo:")}</b>
+      {fewList}
+      <button
+        type="button"
+        className="arr-choice"
+        onClick={() => {
+          setA((x) => ({ ...x, fewOk: uneven.map((y) => y.sig) }));
+          setAskFew(false);
+          setError("");
+          if (step === 3) go(flow[flow.indexOf(3) + 1] ?? 6);
+        }}
+      >
+        {t("It's correct, not everyone will have one", "Es correcto, no todos van a comer")}
+      </button>
+    </div>
+  );
   /** A chosen dish that still needs a choice (eggs or chicken…), as a message; "" when all are complete. */
   const missingChoice = (): string => {
     if (!cook || a.menuLater) return "";
@@ -1541,9 +1623,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   <span>{t("Dinner", "Cena")}</span>
                 </div>
                 {mealGroups.map(({ first: { m, b, l, d, out }, last, days }) => {
-                  const one = (label: string, on: boolean, time: string, text: string, note?: string, isOut = false) =>
+                  const one = (label: string, on: boolean, time: string, text: string, note?: string, isOut = false, few = "") =>
                     isOut ? (<span><i className="arr-rv-ml">{label} · </i><span className="arr-rv-soft">{t("Not at the villa", "Fuera de la villa")}</span></span>) :
-                    on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}{!chef && cleanNote(note) && <em className="arr-rv-mnote">{noteText(note, es)}</em>}</span>) : (<span className="arr-rv-dash">—</span>);
+                    on ? (<span><i className="arr-rv-ml">{label} · </i><b>{time}</b> {text}{few && <em className="arr-rv-mnote">{few}</em>}{!chef && cleanNote(note) && <em className="arr-rv-mnote">{noteText(note, es)}</em>}</span>) : (<span className="arr-rv-dash">—</span>);
                   const bText = chef ? t("Menu by the chef", "Menú del chef") : dishNames([...m.breakfast.savory, ...m.breakfast.sweet]) || (specialBreakfast(r, a) ? t("Special breakfast", "Desayuno especial") : "") || t("Fruit, juice, coffee, granola & yogurt", "Fruta, jugo, café, granola y yogurt");
                   const lText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.lunch.dishes) || t("To be decided", "Por definir");
                   const dText = chef ? t("Menu by the chef", "Menú del chef") : dishNames(m.dinner.dishes) || t("To be decided", "Por definir");
@@ -1553,9 +1635,9 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                         {days === 1 ? `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} ${mo(m.date)}` : `${wd(m.date)} ${new Date(`${m.date}T12:00:00`).getDate()} – ${wd(last)} ${new Date(`${last}T12:00:00`).getDate()} ${mo(last)}`}
                         {days > 1 && <small>{t(`${days} days`, `${days} días`)}</small>}
                       </span>
-                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText, m.breakfast.note, out.includes("breakfast"))}
-                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText, m.lunch.note, out.includes("lunch"))}
-                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText, m.dinner.note, out.includes("dinner"))}
+                      {one(t("Breakfast", "Desayuno"), b, m.breakfast.time, bText, m.breakfast.note, out.includes("breakfast"), fewOf(m.date, "breakfast"))}
+                      {one(t("Lunch", "Comida"), l, m.lunch.time, lText, m.lunch.note, out.includes("lunch"), fewOf(m.date, "lunch"))}
+                      {one(t("Dinner", "Cena"), d, m.dinner.time, dText, m.dinner.note, out.includes("dinner"), fewOf(m.date, "dinner"))}
                     </div>
                   );
                 })}
@@ -1710,6 +1792,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const go = (n: number) => {
     const target = Math.max(0, Math.min(STEPS.length - 1, n));
     setStepError("");
+    setAskFew(false);
     setStep(target);
     window.scrollTo({ top: 0, behavior: "smooth" });
     // Save progress on the server, so it follows the guest to another device and the concierge sees where they are
@@ -1791,6 +1874,10 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     const miss = missingFor(step);
     if (miss && !staff) {
       setStepError(miss);
+      return;
+    }
+    if (step === 3 && !staff && pendingFew.length) {
+      setAskFew(true);
       return;
     }
     go(flow[flow.indexOf(step) + 1] ?? 6);
@@ -2114,7 +2201,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       const res = await fetch(`/api/arrival/${encodeURIComponent(r.id === "demo" ? "demo" : r.code)}/concierge`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: a, lang: es ? "es" : "en", notifyGuest }),
+        body: JSON.stringify({ answers: withFew(a), lang: es ? "es" : "en", notifyGuest }),
       });
       const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (res.status === 401) {
@@ -2144,6 +2231,12 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       setError(`${STEPS[3]}: ${missingChoice()}`);
       return;
     }
+    // The group or the dishes changed after the Meals step: ask here too
+    if (pendingFew.length && (!opened || mealsOpened)) {
+      setAskFew(true);
+      setError(t("Please check the meals below before sending.", "Revisa las comidas de abajo antes de enviar."));
+      return;
+    }
     if (!a.main.name.trim() || !a.confirmName.trim() || !a.confirmed) {
       setError(t("Please type your name and tick the box to confirm.", "Escribe tu nombre y marca la casilla para confirmar."));
       return;
@@ -2154,14 +2247,19 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       const res = await fetch(`/api/arrival/${encodeURIComponent(r.id === "demo" ? "demo" : r.code)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ answers: a, lang: es ? "es" : "en" }),
+        body: JSON.stringify({ answers: withFew(a), lang: es ? "es" : "en", sections: opened || undefined, locked: locked.map((x) => x.key) }),
       });
-      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; demo?: boolean; error?: string };
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; demo?: boolean; error?: string; kept?: boolean };
       if (json.error === "closed") {
         setError(t(`Your guide closed on ${closeBy}. Please send your changes to your concierge by WhatsApp or email.`, `Tu guía cerró el ${closeBy}. Mándale tus cambios a tu concierge por WhatsApp o correo.`));
         return;
       }
+      if (json.error === "sections") {
+        setError(t("Your changes were not sent: your concierge just changed which sections you can edit. Please reload this page, or message your concierge.", "Tus cambios no se enviaron: tu concierge acaba de cambiar las secciones que puedes editar. Vuelve a cargar esta página o escríbele a tu concierge."));
+        return;
+      }
       if (!res.ok || !json.ok) throw new Error();
+      setKept(!!json.kept);
       try {
         window.localStorage.removeItem(KEY);
       } catch {
@@ -2230,6 +2328,13 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     );
   }
 
+  const keptNote = kept && (
+    <p className="arr-warn" role="alert">
+      {t("One of the services you changed was confirmed by your concierge while you were editing, so that one stayed as it was. To change it, ", "Tu concierge confirmó uno de los servicios que cambiaste mientras editabas, así que ese se quedó como estaba. Para cambiarlo, ")}
+      <a className="underline underline-offset-2" href={waLink} target="_blank" rel="noopener">{t("message your concierge", "escríbele a tu concierge")}</a>.
+    </p>
+  );
+
   // ── Closed guide with some sections opened by the concierge ──
   if (sent && opened) {
     return (
@@ -2244,6 +2349,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
               : t(`Your concierge has your changes. If you need to change anything else, you can do it here until ${closeBy}.`, `Tu concierge ya tiene tus cambios. Si necesitas cambiar algo más, puedes hacerlo aquí hasta el ${closeBy}.`)
             : t(`Your concierge opened these sections of your guide until ${closeBy}. Everything else stays as you sent it.`, `Tu concierge abrió estas secciones de tu guía hasta el ${closeBy}. Todo lo demás se queda como lo enviaste.`)}
         </p>
+        {keptNote}
         <div className="arr-reqs">
           {GUIDE_SECTIONS.filter((x) => opened.includes(x.key)).map((x) => (
             <div key={x.key} className="arr-req">
@@ -2278,6 +2384,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             ? t("This is the demo link, so nothing was saved. On a real reservation link, your concierge receives everything right away.", "Este es el enlace de prueba, así que no se guardó nada. En un enlace real, tu concierge recibe todo al instante.")
             : t("Your concierge has your details and will prepare your itinerary. You can come back to this link at any time to make changes.", "Tu concierge ya tiene tus datos y preparará tu itinerario. Puedes volver a este enlace cuando quieras para hacer cambios.")}
         </p>
+        {keptNote}
         {sent === "ok" && pendingItems(r, a).length > 0 && (() => {
           const pend = pendingItems(r, a);
           return (
@@ -2619,20 +2726,11 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             </div>
           )}
           </>)}
-          {opened && cook && !a.menuLater && uneven.length > 0 && (
+          {(opened || r.submittedAt) && !askFew && pendingFew.length > 0 && (
             <div className="arr-note" role="status">
-              <b>{t(`Your group is now ${eaters.adults + eaters.children} people.`, `Tu grupo ahora es de ${eaters.adults + eaters.children} personas.`)}</b>{" "}
-              {t("These meals add up to fewer. Tap one to adjust how many people will have each dish:", "Estas comidas suman menos. Toca una para ajustar cuántas personas comerán cada platillo:")}
-              <span className="arr-chips" style={{ marginTop: 10, display: "flex" }}>
-                {uneven.map((x) => (
-                  <button key={`${x.date}-${x.meal}`} type="button" className="arr-chip" style={{ minHeight: 44 }} onClick={() => {
-                    if (x.meal === "breakfast") goDay(setBDay, breakfastIdx.findIndex((j) => a.meals[j].date === x.date), "arr-breakfast");
-                    else goDay(setLDay, extraIdx.findIndex((j) => a.meals[j].date === x.date), "arr-extra");
-                  }}>
-                    {capDate(fmtDate(x.date, es))} · {x.meal === "breakfast" ? t("breakfast", "desayuno") : x.meal === "lunch" ? t("lunch", "comida") : t("dinner", "cena")} ({t(`${x.n} of ${eaters.adults + eaters.children}`, `${x.n} de ${eaters.adults + eaters.children}`)})
-                  </button>
-                ))}
-              </span>
+              <b>{t(`Your group is ${size} people.`, `Tu grupo es de ${size} personas.`)}</b>{" "}
+              {t("In these meals, not everyone has a dish:", "En estas comidas, no todos tienen platillo:")}
+              {fewList}
             </div>
           )}
 
@@ -2982,6 +3080,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                           <p className="arr-hint" style={{ margin: "8px 0 0" }}>
                             {a.activities.some((x) => RESTAURANT_MEAL[x.activity] === meal && x.slots.some((sl) => sl.date === m.date))
                               ? t("✓ You asked us for a restaurant reservation.", "✓ Ya nos pediste una reservación en restaurante.")
+                              : opened && !opened.includes("activities")
+                              ? t("Want us to book a restaurant? Message your concierge.", "¿Quieres que reservemos un restaurante? Escríbele a tu concierge.")
                               : t("Want us to book a restaurant? You can ask for it in “Celebrations & activities”, a couple of steps ahead.", "¿Quieres que reservemos un restaurante? Pídelo en “Celebraciones y actividades”, un par de pasos adelante.")}
                           </p>
                         )}
@@ -3398,9 +3498,17 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                   return (
                     <div key={day} className="arr-who mt-3" style={{ paddingBottom: 12, marginBottom: 0 }}>
                       <p className="arr-who-sub" style={{ marginTop: 0 }}>{restMeal === "dinner" ? t(`Dinner at the villa is also planned for ${fmtDate(day)}.`, `También hay cena en la villa el ${capDate(fmtDate(day, true))}.`) : t(`Lunch at the villa is also planned for ${fmtDate(day)}.`, `También hay comida en la villa el ${capDate(fmtDate(day, true))}.`)}</p>
+                      {opened && !mealsOpened ? (
+                        <p className="arr-who-sub" style={{ margin: 0 }}>
+                          {t("If you're eating out, please ", "Si van a comer fuera, ")}
+                          <a className="underline underline-offset-2" href={waLink} target="_blank" rel="noopener">{t("tell your concierge", "avísale a tu concierge")}</a>
+                          {t(" so the cook doesn't prepare it.", " para que no se prepare.")}
+                        </p>
+                      ) : (
                       <button type="button" className="arr-chip" style={{ minHeight: 44 }} onClick={() => setMeal(k, (x) => ({ ...x, [restMeal]: { ...x[restMeal], on: false, out: true } }))}>
                         {restMeal === "dinner" ? t("We're eating out: skip dinner at the villa", "Cenamos fuera: quitar la cena en la villa") : t("We're eating out: skip lunch at the villa", "Comemos fuera: quitar la comida en la villa")}
                       </button>
+                      )}
                     </div>
                   );
                 })}
@@ -3548,6 +3656,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
             <span>{t("I confirm this information is correct and agree to the prices shown.", "Confirmo que esta información es correcta y acepto los precios indicados.")}</span>
           </label>
           {error && <p className="arr-warn mt-3" role="alert">{error}</p>}
+          {fewBox}
           <button type="button" className="arr-primary" disabled={sending} onClick={submit}>
             {sending ? t("Sending…", "Enviando…") : r.submittedAt && (r.id !== "demo" || opened) ? t("Send my changes to my concierge", "Enviar mis cambios a mi concierge") : t("Confirm & send to my concierge", "Confirmar y enviar a mi concierge")}
           </button>
@@ -3559,7 +3668,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       )}
 
       {/* Navigation */}
-      {!last && stepError && <p className="arr-warn mt-6" role="alert">{stepError}</p>}
+      {!last && stepError && <p id="arr-step-error" className="arr-warn mt-6" role="alert">{stepError}</p>}
+      {!last && fewBox}
       {!last && (
         <div className="arr-nav">
           {flow.indexOf(step) > 0 && <button type="button" className="arr-back" onClick={() => go(flow[flow.indexOf(step) - 1])}>←</button>}
