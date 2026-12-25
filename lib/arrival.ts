@@ -124,12 +124,21 @@ export const noteText = (v: unknown, es = false) => {
   return n ? `${es ? "Nota" : "Note"}: ${n}` : "";
 };
 
+/** Kinds of dish (savory, sweet, main, dessert) whose people add up to fewer than the group (of), written when the guide is sent. */
+export type FewEat = { of: number; kinds: { k: string; n: number }[] };
+const FEW_KIND: Record<string, { en: string; es: string }> = {
+  savory: { en: "savory", es: "salado" }, sweet: { en: "sweet", es: "dulce" }, main: { en: "main dish", es: "plato fuerte" }, dessert: { en: "dessert", es: "postre" },
+};
+/** "only 7 of 9 people (savory)": so the cook knows it isn't a mistake. "" when everyone has a dish. */
+export const fewText = (few: FewEat | undefined, es = false) =>
+  (few?.kinds || []).map((x) => (es ? `solo ${x.n} de ${few!.of} personas (${FEW_KIND[x.k]?.es || x.k})` : `only ${x.n} of ${few!.of} people (${FEW_KIND[x.k]?.en || x.k})`)).join(", ");
+
 /** out = the group said they won't have this meal at the villa (eating out, or not needed); then on is false. */
 export type MealDay = {
   date: string;
-  breakfast: { on: boolean; out?: boolean; time: string; savory: DishPick[]; sweet: DishPick[]; note?: string };
-  lunch: { on: boolean; out?: boolean; time: string; dishes: DishPick[]; note?: string };
-  dinner: { on: boolean; out?: boolean; time: string; dishes: DishPick[]; note?: string };
+  breakfast: { on: boolean; out?: boolean; time: string; savory: DishPick[]; sweet: DishPick[]; note?: string; few?: FewEat };
+  lunch: { on: boolean; out?: boolean; time: string; dishes: DishPick[]; note?: string; few?: FewEat };
+  dinner: { on: boolean; out?: boolean; time: string; dishes: DishPick[]; note?: string; few?: FewEat };
 };
 
 /** Most different dishes the cook can prepare per kind (one cook, limited kitchen equipment). */
@@ -247,6 +256,8 @@ export type ArrivalAnswers = {
   juice?: string[];
   /** A breakfast of their own, the same every morning, not on our menu (villas with a cook). */
   breakfastRequest?: string;
+  /** Meals where the guest said it's correct that not everyone has a dish, with those numbers ("2026-12-20|dinner|main:7/9"). */
+  fewOk?: string[];
   /** The group will choose the dishes later (villas with a cook): the guide can be sent without them. */
   menuLater?: boolean;
   /** The group will choose celebrations & activities later. */
@@ -784,7 +795,7 @@ const SECTION_FIELDS: Record<GuideSection, (keyof ArrivalAnswers)[]> = {
   group: ["people", "babyItems", "babyNotes"],
   transfers: ["transport", "ownMode", "arrivals", "departures", "mainArrival", "mainDeparture", "ownArrival", "ownDeparture", "lateCheckout"],
   // Not the grocery question: the shopping is already under way
-  meals: ["diet", "meals", "extraMeals", "chefNotes", "juice", "breakfastRequest", "menuLater"],
+  meals: ["diet", "meals", "extraMeals", "chefNotes", "juice", "breakfastRequest", "menuLater", "fewOk"],
   carts: ["carts"],
   activities: ["celebrations", "activities", "activitiesLater", "notes"],
 };
@@ -972,14 +983,15 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
     const lOn = m.lunch.on && m.date !== r.checkOut && mealOffered(st, a, "lunch");
     const dOn = m.dinner.on && m.date !== r.checkOut && mealOffered(st, a, "dinner");
     const tbd = cook && a.menuLater ? ` – ${t("dishes to be chosen", "platillos por elegir")}` : "";
+    const fewOf = (v?: FewEat) => (cook && !a.menuLater && fewText(v, es) ? ` – ${fewText(v, es)}` : "");
     const noteOf = (v?: string) => (cook && cleanNote(v) ? ` – ${noteText(v, es)}` : "");
     if (bOn && chef) parts.push(`${t("Breakfast", "Desayuno")} ${m.breakfast.time}`);
     else if (bOn)
       parts.push(
-        `${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}${!m.breakfast.savory.length && !m.breakfast.sweet.length ? tbd : ""}${noteOf(m.breakfast.note)}`
+        `${t("Breakfast", "Desayuno")} ${m.breakfast.time}${m.breakfast.savory.length ? ` – ${t("savory", "salado")}: ${picks(m.breakfast.savory)}` : ""}${m.breakfast.sweet.length ? ` – ${t("sweet", "dulce")}: ${picks(m.breakfast.sweet)}` : ""}${!m.breakfast.savory.length && !m.breakfast.sweet.length ? tbd : ""}${fewOf(m.breakfast.few)}${noteOf(m.breakfast.note)}`
       );
-    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : tbd}${noteOf(m.lunch.note)}`);
-    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : tbd}${noteOf(m.dinner.note)}`);
+    if (lOn) parts.push(`${t("Lunch", "Comida")} ${m.lunch.time}${m.lunch.dishes.length ? ` – ${picks(m.lunch.dishes)}` : tbd}${fewOf(m.lunch.few)}${noteOf(m.lunch.note)}`);
+    if (dOn) parts.push(`${t("Dinner", "Cena")} ${m.dinner.time}${m.dinner.dishes.length ? ` – ${picks(m.dinner.dishes)}` : tbd}${fewOf(m.dinner.few)}${noteOf(m.dinner.note)}`);
     for (const meal of mealsOut(r, a, m)) parts.push(`${{ breakfast: t("Breakfast", "Desayuno"), lunch: t("Lunch", "Comida"), dinner: t("Dinner", "Cena") }[meal]}: ${t("not at the villa", "fuera de la villa")}`);
     if (parts.length) mealLines.push(`${d(m.date)}: ${parts.join(" | ")}`);
   }

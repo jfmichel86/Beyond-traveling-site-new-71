@@ -30,6 +30,7 @@ import {
   slotTime,
   setupOf,
   parseTime,
+  fewText,
   mealIncluded,
   mealOffered,
 } from "@/lib/arrival";
@@ -264,7 +265,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
         ? t("Menu by the chef", "Menú del chef")
         : a.menuLater && !dishes.length
           ? [t("Dishes to be chosen", "Platillos por elegir"), noteText(b.note, ES)].filter(Boolean).join(" · ")
-          : [...dishes, ...(noteText(b.note, ES) ? [noteText(b.note, ES)] : []), special ? t("special breakfast (the same every morning)", "desayuno especial (el mismo todas las mañanas)") : t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
+          : [...dishes, ...(dishes.length && !a.menuLater && fewText(b.few, ES) ? [fewText(b.few, ES)] : []), ...(noteText(b.note, ES) ? [noteText(b.note, ES)] : []), special ? t("special breakfast (the same every morning)", "desayuno especial (el mismo todas las mañanas)") : t("fruit, juice, coffee, granola and yogurt", "fruta, jugo, café, granola y yogurt")].join(" · "),
       when: `${d(m.date)} · ${b.time}`,
       sortDate: m.date,
       cost: null,
@@ -281,7 +282,7 @@ function build(r: Reservation, a: ArrivalAnswers, lang: "en" | "es"): Draft[] {
       const included = mealIncluded(setup, meal);
       const dishes = chef
         ? t("Menu by the chef", "Menú del chef")
-        : [x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir"), noteText(x.note, ES)].filter(Boolean).join(" · ");
+        : [x.dishes.length ? x.dishes.map((p) => pickText(p, lang === "es")).join(", ") : t("Dishes to be decided", "Platillos por definir"), x.dishes.length && !a.menuLater ? fewText(x.few, ES) : "", noteText(x.note, ES)].filter(Boolean).join(" · ");
       add({
         key: `${meal}-${m.date}`,
         name: meal === "lunch" ? t("Lunch at the villa", "Comida en la villa") : t("Dinner at the villa", "Cena en la villa"),
