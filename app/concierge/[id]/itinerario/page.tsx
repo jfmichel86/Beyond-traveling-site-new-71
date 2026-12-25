@@ -2,7 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, mealsOut, RESTAURANT_MEAL, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
+import { BABY_ITEMS, DIET_TAGS, fmtDate, groupCounts, isPartnerBooking, parseTime, setupOf, specialBreakfast, villaArrivalWindow, carArrivalWindow, mealsOut, personDates, RESTAURANT_MEAL, pickupFor, rideOf, VEHICLES } from "@/lib/arrival";
 import type { ConciergeService, ServiceStatus } from "@/lib/conciergeServices";
 import { includedInRent } from "@/lib/conciergeServices";
 import { checkInMoment, checkOutMoment } from "@/lib/checkInOut";
@@ -230,14 +230,17 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
   const arrs = a?.transport === "yes" ? a.arrivals : [];
   const deps = a?.transport === "yes" ? a.departures : [];
   const sumP = (l: { people: number }[]) => l.reduce((n, f) => n + (f.people || 0), 0);
+  // Dates of someone who stays part of the trip (given in the group list) count more than the flights
+  const partial = (a?.people || []).filter((p) => p.name.trim()).some((p) => (p.from && p.from > r.checkIn) || (p.to && p.to < r.checkOut));
   const occupancy = (iso: string) => {
+    if (partial && iso) return (a?.people || []).filter((p) => p.name.trim() && (!p.from || p.from <= iso) && (!p.to || p.to >= iso)).length;
     if (!groupTotal || (!arrs.length && !deps.length) || !iso) return null;
     const base = Math.max(0, groupTotal - sumP(arrs));
     const n = base + sumP(arrs.filter((f) => f.date <= iso)) - sumP(deps.filter((f) => f.date < iso));
     return Math.max(0, Math.min(groupTotal, n));
   };
   const occVaries = (() => {
-    if (!groupTotal || (!arrs.length && !deps.length)) return false;
+    if (!groupTotal || (!partial && !arrs.length && !deps.length)) return false;
     const ds = [...days.keys()].filter(Boolean);
     return ds.some((d) => occupancy(d) !== groupTotal);
   })();
@@ -399,7 +402,7 @@ export default async function ItineraryPage({ params, searchParams }: { params: 
                         {col.map((p, i) => (
                           <React.Fragment key={i}>
                             <span className="py-[1px] text-right tabular-nums text-bt-charcoal-light">{c * per + i + 1}.</span>
-                            <span className="py-[1px]">{p.name}</span>
+                            <span className="py-[1px]">{p.name}{(p.from && p.from > r.checkIn) || (p.to && p.to < r.checkOut) ? <span className="block text-[10.5px] text-bt-gold-text">{capDates(personDates(p, es))}</span> : null}</span>
                             <span className="py-[1px] tabular-nums text-bt-charcoal-light">{p.age ? `(${p.age})` : ""}</span>
                           </React.Fragment>
                         ))}

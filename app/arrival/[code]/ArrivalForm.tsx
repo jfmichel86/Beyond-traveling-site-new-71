@@ -62,6 +62,8 @@ import {
   setupOf,
   mealIncluded,
   mealsOut,
+  peopleAt,
+  personDates,
   fewText,
   RESTAURANT_MEAL,
   mealOffered,
@@ -365,12 +367,15 @@ function DishGrid({
   onChange,
   group,
   t,
+  part = false,
 }: {
   sections: DishSection[];
   picks: DishPick[];
   onChange: (p: DishPick[]) => void;
   group: { adults: number; children: number };
   t: (en: string, es: string) => string;
+  /** Not everyone is at the villa that day (someone stays part of the trip) */
+  part?: boolean;
 }) {
   // "Only 2 dishes" message: a toast at the bottom, so it's seen wherever the guest tapped
   const [full, setFull] = useState("");
@@ -553,7 +558,7 @@ function DishGrid({
                 <p className="arr-who-title">{t("How many people will have each dish?", "¿Cuántas personas comerán cada platillo?")}</p>
                 <p className="arr-who-sub">
                   {t("Each person has one of them. This helps us calculate the ingredients we need.", "Cada persona come uno de ellos. Esto nos ayuda a calcular los ingredientes que necesitamos.")}
-                  {groupText ? ` ${t("Your group", "Tu grupo")}: ${groupText}.` : ""}
+                  {groupText ? ` ${part ? t("At the villa for this meal", "En la villa para esta comida") : t("Your group", "Tu grupo")}: ${groupText}.` : ""}
                 </p>
                 {chosen.map((p) => (
                   <div key={p.dish} className="arr-who-dish">
@@ -1135,6 +1140,16 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   const dishLabel = (dish: string) => { const o = [...menus.savory, ...menus.sweet, ...menus.lunch, ...menus.dinner].find((x) => x.value === dish); return o ? t(o.label, o.labelEs || o.label) : dish; };
   const setMeal = (i: number, fn: (m: MealDay) => MealDay) => up((x) => ({ ...x, meals: x.meals.map((y, j) => (j === i ? fn(y) : y)) }));
   const eaters = { adults: counts.adults + counts.unknown, children: counts.children + counts.under5 };
+  // Someone stays only part of the trip: each meal counts who is at the villa then
+  const somePart = a.people.some((p) => p.from || p.to);
+  const eatersAt = (date: string, meal: "breakfast" | "lunch" | "dinner") => {
+    if (!somePart) return eaters;
+    const c = groupCounts(peopleAt(a.people, date, meal));
+    return { adults: c.adults + c.unknown, children: c.children + c.under5 };
+  };
+  const partAt = (date: string, meal: "breakfast" | "lunch" | "dinner") => { const e = eatersAt(date, meal); return e.adults + e.children !== eaters.adults + eaters.children; };
+  const [addPart, setAddPart] = useState(false);
+  const partKey = a.people.map((p) => `${p.from || ""}>${p.to || ""}`).join();
   // Continue is always on screen, but its message is at the end of the page: bring it into view
   useEffect(() => {
     if (askFew || stepError) document.getElementById(askFew ? "arr-few" : "arr-step-error")?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1143,16 +1158,16 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
   useEffect(() => {
     if (!loaded || (opened && !mealsOpened)) return; // meals not opened: they stay as they were sent
     const fit = (m: MealDay): MealDay => {
-      const sv = fitPicks(m.breakfast.savory, savorySections, eaters);
-      const sw = fitPicks(m.breakfast.sweet, sweetSections, eaters);
-      const lu = fitPicks(m.lunch.dishes, extraSections("lunch"), eaters);
-      const di = fitPicks(m.dinner.dishes, extraSections("dinner"), eaters);
+      const sv = fitPicks(m.breakfast.savory, savorySections, eatersAt(m.date, "breakfast"));
+      const sw = fitPicks(m.breakfast.sweet, sweetSections, eatersAt(m.date, "breakfast"));
+      const lu = fitPicks(m.lunch.dishes, extraSections("lunch"), eatersAt(m.date, "lunch"));
+      const di = fitPicks(m.dinner.dishes, extraSections("dinner"), eatersAt(m.date, "dinner"));
       if (sv === m.breakfast.savory && sw === m.breakfast.sweet && lu === m.lunch.dishes && di === m.dinner.dishes) return m;
       return { ...m, breakfast: { ...m.breakfast, savory: sv, sweet: sw }, lunch: { ...m.lunch, dishes: lu }, dinner: { ...m.dinner, dishes: di } };
     };
     if (a.meals.every((m) => fit(m) === m)) return;
     setA((x) => ({ ...x, meals: x.meals.map(fit) }));
-  }, [loaded, a.meals, eaters.adults, eaters.children]);
+  }, [loaded, a.meals, eaters.adults, eaters.children, partKey]);
   const fullMsg = (kindEn: string, kindEs: string, mealEn: string, mealEs: string) =>
     t(
       `Sorry, we can only prepare up to ${MAX_DISHES} different ${kindEn} per ${mealEn}. There's only one person cooking, and the kitchen equipment doesn't allow for more. Tap a chosen dish to swap it.`,
@@ -1192,12 +1207,13 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
       return ch.length >= 2 && ch.some((p) => !p.adults && !p.children);
     });
   /** Meals with two dishes of a kind whose people add up to fewer than the group (nobody counted twice, so never more). */
-  const size = eaters.adults + eaters.children;
+  const sizeAt = (date: string, meal: "breakfast" | "lunch" | "dinner") => { const e = eatersAt(date, meal); return e.adults + e.children; };
   const uneven = !cook || a.menuLater ? [] : a.meals.flatMap((m) =>
     (["breakfast", "lunch", "dinner"] as const).flatMap((meal) => {
       if (!m[meal].on || !mealOffered(setup, a, meal) || m.date === (meal === "breakfast" ? r.checkIn : r.checkOut)) return [];
       if (!mealsOpened && lockOf(`${meal}-${m.date}`)) return []; // can't be changed here
       const parts: [DishPick[], DishSection[]][] = meal === "breakfast" ? [[m.breakfast.savory, savorySections], [m.breakfast.sweet, sweetSections]] : [[m[meal].dishes, extraSections(meal)]];
+      const size = sizeAt(m.date, meal);
       const kinds = parts.flatMap(([picks, secs]) =>
         secs.flatMap((sec) => {
           if (sec.counts === false || sec.limit === null) return [];
@@ -1207,13 +1223,13 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
         })
       );
       // The confirmation is for these numbers only: if they change, we ask again
-      return kinds.length ? [{ date: m.date, meal, kinds, sig: `${m.date}|${meal}|${kinds.map((x) => `${x.k}:${x.n}/${size}`).join(",")}` }] : [];
+      return kinds.length ? [{ date: m.date, meal, size, kinds, sig: `${m.date}|${meal}|${kinds.map((x) => `${x.k}:${x.n}/${size}`).join(",")}` }] : [];
     })
   );
   const pendingFew = uneven.filter((x) => !(a.fewOk || []).includes(x.sig));
   const fewOf = (date: string, meal: string) => {
     const x = uneven.find((y) => y.date === date && y.meal === meal);
-    return x ? fewText({ of: size, kinds: x.kinds }, es) : "";
+    return x ? fewText({ of: x.size, kinds: x.kinds }, es) : "";
   };
   /** The answers to send, with those meals marked for the cook. */
   const withFew = (x: ArrivalAnswers): ArrivalAnswers => ({
@@ -1221,7 +1237,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     meals: x.meals.map((m) => {
       const of = (meal: "breakfast" | "lunch" | "dinner") => {
         const u = uneven.find((y) => y.date === m.date && y.meal === meal);
-        return u ? { of: size, kinds: u.kinds.map(({ k, n }) => ({ k, n })) } : undefined;
+        return u ? { of: u.size, kinds: u.kinds.map(({ k, n }) => ({ k, n })) } : undefined;
       };
       // Meals that can't be changed here keep what they had
       const mark = <T extends { few?: unknown }>(meal: "breakfast" | "lunch" | "dinner", v: T): T => (!mealsOpened && lockOf(`${meal}-${m.date}`) ? v : { ...v, few: of(meal) });
@@ -1238,13 +1254,23 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     if (step === 3) jump();
     else { go(3); setTimeout(jump, 400); }
   };
+  // Someone who isn't at the villa those days: their dates fix every meal at once
+  const partHint = flow.includes(1) ? (
+    <span style={{ display: "block", margin: "0 0 12px" }}>
+      {t("Is someone staying only part of the trip? ", "¿Alguien se queda solo parte del viaje? ")}
+      <button type="button" className="arr-link" style={{ minHeight: 32, background: "none" }} onClick={() => { setAskFew(false); setError(""); setAddPart(true); go(1); setTimeout(() => document.getElementById("arr-part")?.scrollIntoView({ behavior: "smooth", block: "center" }), 500); }}>
+        {t("Add their dates", "Agrega sus fechas")}
+      </button>
+      {t(" and we'll count only who is at the villa each day.", " y contaremos solo a quienes están en la villa cada día.")}
+    </span>
+  ) : null;
   const fewList = (
     <span className="arr-reqs" style={{ display: "block", margin: "12px 0" }}>
       {pendingFew.map((x) => (
         <span key={x.sig} className="arr-req">
           <span className="min-w-0">
             <span className="arr-req-title" style={{ display: "block" }}>{capDate(fmtDate(x.date, es))} · {x.meal === "breakfast" ? t("Breakfast", "Desayuno") : x.meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")}</span>
-            <span className="arr-req-sub" style={{ display: "block" }}>{x.kinds.map((y) => `${y.label}: ${t(`${y.n} of ${size} people`, `${y.n} de ${size} personas`)}`).join(" · ")}</span>
+            <span className="arr-req-sub" style={{ display: "block" }}>{x.kinds.map((y) => `${y.label}: ${t(`${y.n} of ${x.size} people`, `${y.n} de ${x.size} personas`)}`).join(" · ")}</span>
           </span>
           <button type="button" className="arr-link" style={{ minHeight: 44, flexShrink: 0, background: "none" }} aria-label={`${t("Fix it", "Corregir")}: ${capDate(fmtDate(x.date, es))}`} onClick={() => fixMeal(x)}>{t("Fix it", "Corregir")}</button>
         </span>
@@ -1255,6 +1281,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
     <div className="arr-note mt-6" role="alert" id="arr-few">
       <b>{t("In these meals, not everyone in your group has a dish:", "En estas comidas, no todos en tu grupo tienen platillo:")}</b>
       {fewList}
+      {partHint}
       <button
         type="button"
         className="arr-choice"
@@ -1537,7 +1564,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                 <p className="arr-rv-sub">{t(`Group · ${people.length}`, `Grupo · ${people.length}`)}{group?.note ? <span className="arr-rv-subnote"> — {group.note}</span> : null}</p>
                 <ul className="arr-rv-names">
                   {people.map((p, i) => (
-                    <li key={i}><span>{p.name}</span>{String(p.age).trim() && <em>{p.age}</em>}</li>
+                    <li key={i}><span>{p.name}{personDates(p, es) && <span className="arr-rv-soft"> · {capDate(personDates(p, es))}</span>}</span>{String(p.age).trim() && <em>{p.age}</em>}</li>
                   ))}
                 </ul>
                 {group && <List items={[...group.items.filter((x) => !/^\d+\.\s/.test(x)), ...(baby.length ? [`${t("Baby items", "Artículos para bebé")}: ${baby.map(clean).join(" · ")}`] : [])]} />}
@@ -2543,6 +2570,44 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           <button type="button" className="arr-add" onClick={() => up((x) => ({ ...x, people: [...x.people, { name: "", age: "" }] }))}>+ {t("Add a guest", "Agregar huésped")}</button>
           <p className="arr-hint">{t("For babies under 1 year old, write 0.", "Para bebés menores de 1 año, escribe 0.")}</p>
 
+          {a.people.filter((p) => p.name.trim()).length > 1 && (
+            <div className="arr-card mt-4" id="arr-part">
+              <p className="arr-card-title">{t("Is someone staying only part of the trip?", "¿Alguien se queda solo parte del viaje?")}</p>
+              <p className="arr-p">{t("Tell us their dates and we'll count them only in the meals when they're at the villa.", "Dinos sus fechas y solo los contaremos en las comidas de los días que estén en la villa.")}</p>
+              {a.people.map((p, i) => {
+                if (!p.from && !p.to) return null;
+                const from = p.from || r.checkIn, to = p.to || r.checkOut;
+                const set = (d: { from: string; to: string }) => up((x) => ({ ...x, people: x.people.map((q, j) => (j === i ? { ...q, ...d } : q)) }));
+                return (
+                  <div key={i} className="arr-who">
+                    <div className="flex items-center justify-between">
+                      <p className="arr-who-title">{p.name.trim() || t(`Guest ${i + 1}`, `Huésped ${i + 1}`)}</p>
+                      <button type="button" className="arr-link" style={{ minHeight: 44, background: "none" }} aria-label={t(`${p.name} stays the whole trip`, `${p.name} se queda todo el viaje`)} onClick={() => up((x) => ({ ...x, people: x.people.map((q, j) => { if (j !== i) return q; const { from: _f, to: _t, ...rest } = q; void _f; void _t; return rest; }) }))}>{t("Stays the whole trip", "Se queda todo el viaje")}</button>
+                    </div>
+                    <div className="arr-who-counters">
+                      <Picker label={t("Arrives", "Llega")} value={from} options={dateOpts(stayDates.slice(0, -1))} placeholder={t("Select", "Elige")} onChange={(v) => set({ from: v, to: to > v ? to : addDays(v, 1) })} />
+                      <Picker label={t("Leaves", "Se va")} value={to} options={dateOpts(stayDates.filter((d) => d > from))} placeholder={t("Select", "Elige")} onChange={(v) => set({ from, to: v })} />
+                    </div>
+                  </div>
+                );
+              })}
+              {addPart || somePart ? (
+                a.people.some((p) => p.name.trim() && !p.from && !p.to) && (
+                  <Picker
+                    key={`add-${partKey}`}
+                    label={somePart ? t("Someone else?", "¿Alguien más?") : t("Who?", "¿Quién?")}
+                    value=""
+                    options={a.people.map((p, i) => ({ value: String(i), label: p.name.trim(), hide: !p.name.trim() || !!p.from || !!p.to })).filter((o) => !o.hide).map(({ value, label }) => ({ value, label }))}
+                    placeholder={t("Select guest", "Elige huésped")}
+                    onChange={(v) => up((x) => ({ ...x, people: x.people.map((q, j) => (String(j) === v ? { ...q, from: r.checkIn, to: r.checkOut } : q)) }))}
+                  />
+                )
+              ) : (
+                <button type="button" className="arr-choice" onClick={() => setAddPart(true)}>{t("Yes, add their dates", "Sí, agregar sus fechas")}</button>
+              )}
+            </div>
+          )}
+
           {babies > 0 && (
             <div className="arr-card mt-4">
               <p className="arr-card-title">{babies === 1 ? t("Traveling with a baby or toddler?", "¿Viajas con un bebé o niño pequeño?") : t("Traveling with babies or toddlers?", "¿Viajas con bebés o niños pequeños?")}</p>
@@ -2728,9 +2793,10 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
           </>)}
           {(opened || r.submittedAt) && !askFew && pendingFew.length > 0 && (
             <div className="arr-note" role="status">
-              <b>{t(`Your group is ${size} people.`, `Tu grupo es de ${size} personas.`)}</b>{" "}
+              <b>{t(`Your group is ${counts.total} people.`, `Tu grupo es de ${counts.total} personas.`)}</b>{" "}
               {t("In these meals, not everyone has a dish:", "En estas comidas, no todos tienen platillo:")}
               {fewList}
+              {partHint}
             </div>
           )}
 
@@ -2942,8 +3008,8 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                       <Picker label={t("Time", "Hora")} value={m.breakfast.time} options={TIMES.slice(TIMES.findIndex((o) => o.value === BREAKFAST_EARLIEST), 22)} placeholder="9:00 am" onChange={(v) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, time: v } }))} />
                       {cook && a.menuLater && <p className="arr-hint">{t("Dishes: you'll choose them later.", "Platillos: los eligen después.")}</p>}
                       {cook && !a.menuLater && (<>
-                      <DishGrid key={`${m.date}-savory`} sections={savorySections} picks={m.breakfast.savory} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, savory: p } }))} />
-                      <DishGrid key={`${m.date}-sweet`} sections={sweetSections} picks={m.breakfast.sweet} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, sweet: p } }))} />
+                      <DishGrid key={`${m.date}-savory`} sections={savorySections} picks={m.breakfast.savory} part={partAt(m.date, "breakfast")} group={eatersAt(m.date, "breakfast")} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, savory: p } }))} />
+                      <DishGrid key={`${m.date}-sweet`} sections={sweetSections} picks={m.breakfast.sweet} part={partAt(m.date, "breakfast")} group={eatersAt(m.date, "breakfast")} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, breakfast: { ...x.breakfast, sweet: p } }))} />
                       </>)}
                       {cook && (
                         <NoteBox
@@ -3055,7 +3121,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                             {meal === "lunch" ? t("Lunch", "Comida") : t("Dinner", "Cena")} · {m[meal].time}
                           </p>
                           <p className="arr-hint" style={{ margin: 0 }}>{t("🔒 The day and time are already confirmed. You can adjust the dishes.", "🔒 El día y la hora ya están confirmados. Puedes ajustar los platillos.")}</p>
-                          <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />
+                          <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} part={partAt(m.date, meal)} group={eatersAt(m.date, meal)} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />
                           <NoteBox line label={t("Notes (optional)", "Notas (opcional)")} value={m[meal].note} placeholder={t("e.g. kids eat earlier, birthday dinner, not spicy…", "ej. los niños comen antes, cena de cumpleaños, sin picante…")} onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], note: v } }))} />
                         </>
                       ) : lockOf(`${meal}-${m.date}`) ? (
@@ -3097,7 +3163,7 @@ export default function ArrivalForm({ reservation, menus, partner = false, photo
                         <div className="mt-2">
                           <Picker label={t("Time", "Hora")} value={m[meal].time} options={meal === "lunch" ? TIMES.slice(20, 40) : TIMES.slice(44, 64)} placeholder={meal === "lunch" ? "2:00 pm" : "7:30 pm"} onChange={(v) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], time: v } }))} />
                           {cook && a.menuLater && <p className="arr-hint">{t("Dishes: you'll choose them later.", "Platillos: los eligen después.")}</p>}
-                          {cook && !a.menuLater && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} group={eaters} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
+                          {cook && !a.menuLater && <DishGrid key={`${m.date}-${meal}`} sections={extraSections(meal)} picks={m[meal].dishes} part={partAt(m.date, meal)} group={eatersAt(m.date, meal)} t={t} onChange={(p) => setMeal(i, (x) => ({ ...x, [meal]: { ...x[meal], dishes: p } }))} />}
                           {cook && (
                             <NoteBox
                               line
