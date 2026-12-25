@@ -79,7 +79,8 @@ export const HIDDEN_ACTIVITIES = new Set<string>(["full-stay-concierge-vip-hosti
 
 // ── What the guest fills in ──────────────────────────────────────────────
 
-export type Person = { name: string; age: string };
+/** from / to: only for someone who stays part of the trip (YYYY-MM-DD, arrives / leaves). */
+export type Person = { name: string; age: string; from?: string; to?: string };
 
 export type Flight = {
   id: string;
@@ -363,6 +364,14 @@ export function groupCounts(people: Person[]) {
   }
   return { adults, children, under5, unknown, total: adults + children + under5 + unknown, carSeats, boosters };
 }
+
+/** Who has this meal at the villa: breakfast from the morning after they arrive to the day they leave;
+ *  lunch and dinner from the day they arrive to the day before they leave. */
+export const peopleAt = (people: Person[], date: string, meal: "breakfast" | "lunch" | "dinner") =>
+  people.filter((p) => (meal === "breakfast" ? (!p.from || p.from < date) && (!p.to || p.to >= date) : (!p.from || p.from <= date) && (!p.to || p.to > date)));
+/** "Dec 27 → Dec 30" for someone who stays part of the trip; "" for the whole stay. */
+export const personDates = (p: Person, es = false) =>
+  p.from || p.to ? [p.from ? `${es ? "del" : "from"} ${fmtDate(p.from, es)}` : "", p.to ? `${es ? (p.from ? "al" : "hasta el") : p.from ? "to" : "until"} ${fmtDate(p.to, es)}` : ""].filter(Boolean).join(" ") : "";
 
 /** Estimated access cards, USD, with service fee and VAT. */
 export function accessFeeUsd(people: Person[]) {
@@ -901,7 +910,7 @@ export function itinerary(r: Reservation, a: ArrivalAnswers, lang: "en" | "es" =
   add(
     t("Group", "Grupo"),
     [
-      ...a.people.filter((p) => p.name.trim()).map((p, i) => `${i + 1}. ${p.name}${p.age ? ` (${p.age})` : ""}`),
+      ...a.people.filter((p) => p.name.trim()).map((p, i) => `${i + 1}. ${p.name}${p.age ? ` (${p.age})` : ""}${personDates(p, es) ? ` – ${personDates(p, es)}` : ""}`),
       ...(setupOf(r).puntaMita ? [`${t("Access cards (estimate)", "Tarjetas de acceso (estimado)")}: USD ${accessFeeUsd(a.people).toFixed(2)}`] : []),
     ],
     es
