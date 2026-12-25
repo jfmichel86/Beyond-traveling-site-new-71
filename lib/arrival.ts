@@ -274,6 +274,8 @@ export type Reservation = {
   language?: string | null;
   /** What the rental includes, chosen by the concierge (see setupOf). */
   setup?: Partial<StaySetup> | null;
+  /** Closed guide that the concierge opened again for the guest (see openFor). */
+  guideOpen?: GuideOpen | null;
   /** The answers as the concierge last received them (first send, or the last daily summary of changes). */
   notifiedAnswers?: ArrivalAnswers | null;
   /** Payment link(s) for the deposit (pasted by the concierge, one per line), and the guest's acceptance of the cancellation policy. */
@@ -757,6 +759,41 @@ export const guideCloseDate = (r: { checkIn: string }) => addDays(r.checkIn, -GU
 /** Today in Punta Mita (YYYY-MM-DD). */
 export const mxToday = () => new Date(Date.now() - 6 * 3600_000).toISOString().slice(0, 10);
 export const guideClosed = (r: { checkIn: string; id?: string }, today = mxToday()) => !String(r.id || "").startsWith("demo") && r.id !== "demo" && today > guideCloseDate(r);
+
+/** Sections of the guide the concierge can open again once it's closed. step = its step in the guide. */
+export const GUIDE_SECTIONS = [
+  { key: "group", step: 1, en: "Your group", es: "Tu grupo" },
+  { key: "transfers", step: 2, en: "Transfers", es: "Traslados" },
+  { key: "meals", step: 3, en: "Allergies & meals", es: "Alergias y comidas" },
+  { key: "carts", step: 4, en: "Golf carts", es: "Carritos de golf" },
+  { key: "activities", step: 5, en: "Celebrations & activities", es: "Celebraciones y actividades" },
+] as const;
+export type GuideSection = (typeof GUIDE_SECTIONS)[number]["key"];
+/** until = last day (included) the guest can make changes. */
+export type GuideOpen = { sections: GuideSection[]; until: string; at: string; by?: string };
+/** What the guest can change in a closed guide: some sections, "all" (they never sent it), or null (it stays closed).
+ *  Also null while the guide isn't closed yet: then everything can be changed as usual. */
+export function openFor(r: { id?: string; checkIn: string; submittedAt?: string | null; guideOpen?: GuideOpen | null }, today = mxToday()): GuideSection[] | "all" | null {
+  const o = r.guideOpen;
+  if (!o || !Array.isArray(o.sections) || !o.until || today > o.until || (r.id !== "demo" && !guideClosed(r, today))) return null;
+  if (!r.submittedAt) return "all";
+  const list = GUIDE_SECTIONS.map((x) => x.key).filter((k) => o.sections.includes(k));
+  return list.length ? list : null;
+}
+const SECTION_FIELDS: Record<GuideSection, (keyof ArrivalAnswers)[]> = {
+  group: ["people", "babyItems", "babyNotes"],
+  transfers: ["transport", "ownMode", "arrivals", "departures", "mainArrival", "mainDeparture", "ownArrival", "ownDeparture", "lateCheckout"],
+  // Not the grocery question: the shopping is already under way
+  meals: ["diet", "meals", "extraMeals", "chefNotes", "juice", "breakfastRequest", "menuLater"],
+  carts: ["carts"],
+  activities: ["celebrations", "activities", "activitiesLater", "notes"],
+};
+/** The answers already sent, with only the open sections taken from the new ones. */
+export function onlySections(prev: ArrivalAnswers, next: ArrivalAnswers, sections: GuideSection[]): ArrivalAnswers {
+  const out = { ...prev, confirmName: next.confirmName, confirmed: next.confirmed } as Record<string, unknown>;
+  for (const s of sections) for (const k of SECTION_FIELDS[s]) out[k] = next[k];
+  return out as ArrivalAnswers;
+}
 
 /** Statuses that lock a service in the guide (the concierge already asked the supplier, or it's confirmed). */
 export const LOCKED_STATUSES = ["requested", "confirmed"];

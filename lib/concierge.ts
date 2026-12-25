@@ -8,7 +8,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { SANITY_PROJECT_ID } from "@/lib/sanity";
-import type { ArrivalAnswers, Reservation, StaySetup } from "@/lib/arrival";
+import type { ArrivalAnswers, GuideOpen, Reservation, StaySetup } from "@/lib/arrival";
 import { normalizeAnswers, villaKey } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 import type { GroceryFamily, GroceryList, SavedGroceryList } from "@/lib/groceryList";
@@ -57,7 +57,7 @@ const parse = <T,>(json?: string | null): T | null => {
 const RESERVATION_FIELDS = `"id": _id, code, guestName, email, phone, villa,
   "propertyType": coalesce(propertyType, "villa"), checkIn, checkOut, adults, children,
   answersJson, submittedAt, draftJson, draftStep, draftUpdatedAt, language, notifiedAnswersJson, depositLinks, depositTermsAt, depositTermsName,
-  "services": coalesce(services, []), setup, "groceryFamilies": coalesce(groceryFamilies, [])`;
+  "services": coalesce(services, []), setup, guideOpen, "groceryFamilies": coalesce(groceryFamilies, [])`;
 
 type RawReservation = Omit<Reservation, "answers" | "draft"> & {
   answersJson?: string | null;
@@ -150,6 +150,11 @@ export async function saveDeposits(id: string, services: ConciergeService[], ext
 /** The concierge changed the guide on the guest's behalf (concierge mode): who and when. */
 export async function markConciergeEdit(id: string, by: string) {
   await mutate([{ patch: { id, set: { conciergeEditAt: new Date().toISOString(), conciergeEditBy: by } } }]);
+}
+
+/** Opens some sections of a closed guide for the guest until a date, or closes it again (null). */
+export async function setGuideOpen(id: string, open: GuideOpen | null) {
+  await mutate([{ patch: open ? { id, set: { guideOpen: open } } : { id, unset: ["guideOpen"] } }]);
 }
 
 /** Someone of the team marked the guest's emails as resolved: who and when (kept as a history). */
@@ -296,7 +301,7 @@ export async function resetGuide(id: string, by: string) {
           "answersJson", "summary", "submittedAt", "notifiedAnswersJson",
           "draftJson", "draftStep", "draftUpdatedAt", "draftLang",
           "groceryJson", "grocerySentAt", "groceryFirstAt", "groceryTimes", "groceryFamilies",
-          "reminders",
+          "reminders", "guideOpen",
         ],
       },
     },
