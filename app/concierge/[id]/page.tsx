@@ -1,7 +1,7 @@
 import React from "react";
 import { notFound, redirect } from "next/navigation";
 import { getSession } from "@/lib/conciergeAuth";
-import { fmtDate, isPartnerBooking, needsSetup, setupOf, STANDARD_SETUP, GROCERY_LATE_FEE, groupCounts, carArrivalWindow, villaArrivalWindow, vehicleName, pendingItems } from "@/lib/arrival";
+import { fmtDate, isPartnerBooking, needsSetup, setupOf, STANDARD_SETUP, GROCERY_LATE_FEE, groupCounts, carArrivalWindow, villaArrivalWindow, vehicleName, pendingItems, guideClosed, guideCloseDate, mxToday, openFor } from "@/lib/arrival";
 import type { PanelReservation } from "@/lib/concierge";
 import PanelTop from "../PanelTop";
 import ReservationPanel from "./ReservationPanel";
@@ -82,6 +82,26 @@ export default async function ReservationPage({ params }: { params: { id: string
         reminders={guideReminders.map((x) => ({ at: fmtDate(x.at.slice(0, 10), true), by: x.by }))}
         canRemind={(!r.submittedAt || pendingItems(r, r.answers).length > 0) && !!(r.answers?.main?.email || r.email) && !r.archived && !needsSetup(r)}
         summary={r.summary}
+        guideOpen={guideClosed(r) && r.checkOut >= mxToday() && !needsSetup(r) ? (() => {
+          const es = r.draftLang === "es" || (!r.draftLang && r.language === "es");
+          const open = openFor(r) ? r.guideOpen! : null;
+          // Sent by the guest after it was opened (the concierge's own changes also move submittedAt)
+          const sentAt = Date.parse(r.submittedAt || "");
+          const byStaff = Math.abs(Date.parse(r.conciergeEditAt || "") - sentAt) < 60_000;
+          return {
+            open: open ? { sections: open.sections, until: open.until, at: open.at } : null,
+            submitted: !!r.submittedAt,
+            closedOn: guideCloseDate(r),
+            today: mxToday(),
+            checkIn: r.checkIn,
+            checkOut: r.checkOut,
+            guest: a?.main.name || r.guestName,
+            phone: (a?.main.phone || r.phone || "").replace(/\D/g, ""),
+            link: `https://www.beyondtravelingmx.com${es ? "/es" : ""}/arrival/${r.code}`,
+            es,
+            changedAt: open && sentAt > Date.parse(open.at) && !byStaff ? new Date(sentAt).toLocaleString("es-MX", { timeZone: "America/Bahia_Banderas", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true }).replace(/\./g, "").replace(/([ap])\s?m\b/i, "$1m").replace(/(^|\s)([a-záéíóú]{3})(?=[\s,]|$)/g, (_m, s: string, w: string) => s + w.charAt(0).toUpperCase() + w.slice(1)) : "",
+          };
+        })() : null}
         followup={followup}
         resolved={(() => { const l = (r.followupResolved || []).slice(-1)[0]; return l ? { at: l.at, by: l.by } : null; })()}
         guideEdit={{

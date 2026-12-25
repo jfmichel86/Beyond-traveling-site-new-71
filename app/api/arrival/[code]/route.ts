@@ -3,14 +3,15 @@ import { needsSetup } from "@/lib/arrival";
 // POST /api/arrival/<code>  { answers }
 import { NextResponse } from "next/server";
 import { getReservation, isValidCode, saveAnswers, conciergeReady, notifyArrival, arrivalLink, sendViaSheet } from "@/lib/concierge";
-import { summarize, itinerary, guideClosed, LOCKED_STATUSES, type ArrivalAnswers } from "@/lib/arrival";
+import { summarize, itinerary, guideClosed, onlySections, openFor, LOCKED_STATUSES, type ArrivalAnswers } from "@/lib/arrival";
 import type { ConciergeService } from "@/lib/conciergeServices";
 
 /**
  * Services the concierge already requested or confirmed can't be changed from the guide:
  * whatever the guest sent, they stay exactly as they were (the guide shows them locked).
+ * With Meals opened by the concierge (dishesOpen), a locked lunch or dinner keeps its day and time but its dishes can change.
  */
-function keepLocked(prev: ArrivalAnswers | null | undefined, next: ArrivalAnswers, services: ConciergeService[]): ArrivalAnswers {
+function keepLocked(prev: ArrivalAnswers | null | undefined, next: ArrivalAnswers, services: ConciergeService[], dishesOpen = false): ArrivalAnswers {
   if (!prev) return next;
   const locked = services.filter((s) => s.source !== "manual" && !s.guestRemoved && LOCKED_STATUSES.includes(s.status)).map((s) => s.key);
   if (!locked.length) return next;
@@ -20,13 +21,15 @@ function keepLocked(prev: ArrivalAnswers | null | undefined, next: ArrivalAnswer
     for (const o of oldList) if (isLocked(`${prefix}${o.id}`) && !out.some((x) => x.id === o.id)) out.push(o);
     return out;
   };
+  const lockedMeal = <T extends { on: boolean; out?: boolean; time: string; dishes: unknown[]; note?: string }>(old: T, now: T): T =>
+    dishesOpen && old.on && now?.dishes?.length ? { ...old, dishes: now.dishes, note: now.note } : old;
   const meals = (next.meals || []).map((m) => {
     const old = (prev.meals || []).find((x) => x.date === m.date);
     if (!old) return m;
     return {
       ...m,
-      lunch: isLocked(`lunch-${m.date}`) ? old.lunch : m.lunch,
-      dinner: isLocked(`dinner-${m.date}`) ? old.dinner : m.dinner,
+      lunch: isLocked(`lunch-${m.date}`) ? lockedMeal(old.lunch, m.lunch) : m.lunch,
+      dinner: isLocked(`dinner-${m.date}`) ? lockedMeal(old.dinner, m.dinner) : m.dinner,
     };
   });
   return {
@@ -73,9 +76,12 @@ export async function POST(req: Request, { params }: { params: { code: string } 
     const reservation = await getReservation(code);
     if (!reservation) return NextResponse.json({ ok: false, error: "not-found" }, { status: 404 });
     if (needsSetup(reservation)) return NextResponse.json({ ok: false, error: "not-ready" }, { status: 409 });
-    // Closed 5 days before arrival: changes go through the concierge
-    if (guideClosed(reservation)) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
-    answers = keepLocked(reservation.answers, answers, reservation.services || []);
+    // Closed 5 days before arrival: changes go through the concierge, who can open some sections again for the guest
+    const open = openFor(reservation);
+    if (guideClosed(reservation) && !open) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
+    const sections = Array.isArray(open) && reservation.answers ? open : null;
+    if (sections) answers = onlySections(reservation.answers!, answers, sections); // anything else stays as it was
+    answers = keepLocked(reservation.answers, answers, reservation.services || [], !!sections?.includes("meals"));
     const summary = summarize(reservation, answers);
     // Sent before? Then this is a change. The concierge gets the day's changes in one summary
     // (cron change-digest, 6 pm), so a guest who changes things several times in a day sends one email.

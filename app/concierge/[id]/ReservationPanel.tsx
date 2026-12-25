@@ -21,6 +21,7 @@ import {
 import type { GuideState } from "../data";
 import { RESTAURANT_MEAL, type StaySetup } from "@/lib/arrival";
 import SetupCard from "./SetupCard";
+import GuideOpenCard, { type GuideOpenProps } from "./GuideOpenCard";
 import StatusSelect from "../StatusSelect";
 import BookingPicker, { BookingCell } from "../BookingPicker";
 
@@ -49,6 +50,8 @@ type Props = {
   guide: GuideState;
   reminders: { at: string; by: string }[];
   canRemind: boolean;
+  /** Closed guide (5 days before arrival): open some sections for the guest. Null while it isn't closed. */
+  guideOpen: Omit<GuideOpenProps, "id" | "demo"> | null;
   summary: string;
   /** Last "Marcar correos como resueltos" (who and when), or null. */
   resolved: { at: string; by: string } | null;
@@ -563,6 +566,8 @@ export default function ReservationPanel(p: Props) {
           </span>
         </div>
       </div>
+
+      {p.guideOpen && !p.archived && <GuideOpenCard id={p.id} demo={p.demo} {...p.guideOpen} />}
 
       {/* What the guest asked by email, item by item */}
       <FollowupCard ownerId={p.followup.ownerId} initial={p.followup.items} shared={p.followup.shared} isOwner={p.followup.ownerId === p.id} />

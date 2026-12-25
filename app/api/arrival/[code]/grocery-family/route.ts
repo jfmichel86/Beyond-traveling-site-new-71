@@ -5,7 +5,7 @@
 import { NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { addGroceryFamily, conciergeReady, getReservation, isValidCode, removeGroceryFamily } from "@/lib/concierge";
-import { guideClosed } from "@/lib/arrival";
+import { guideClosed, openFor } from "@/lib/arrival";
 import { MAX_GROCERY_FAMILIES, familyView, type GroceryFamily } from "@/lib/groceryList";
 import { sendFamilyGroceryEmail } from "@/lib/arrivalReminders";
 import { getSession } from "@/lib/conciergeAuth";
@@ -57,7 +57,7 @@ export async function POST(req: Request, { params }: { params: { code: string } 
   if (!isValidCode(params.code) || !conciergeReady()) return NextResponse.json({ ok: false }, { status: 400 });
   const r = await getReservation(params.code);
   if (!r) return NextResponse.json({ ok: false }, { status: 404 });
-  if (guideClosed(r) && !staff) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
+  if (guideClosed(r) && openFor(r) !== "all" && !staff) return NextResponse.json({ ok: false, error: "closed" }, { status: 409 });
   if ((r.groceryFamilies || []).length >= MAX_GROCERY_FAMILIES) return NextResponse.json({ ok: false, error: "max" }, { status: 409 });
 
   await addGroceryFamily(r.id, family);

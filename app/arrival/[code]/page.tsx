@@ -1,7 +1,7 @@
 import React from "react";
 import { notFound } from "next/navigation";
 import ArrivalForm, { MexicanReserveBand, type MenuOptions, type Option } from "./ArrivalForm";
-import { DEMO_RESERVATION, isPartnerBooking, needsSetup, LOCKED_STATUSES, type Reservation, type StaySetup } from "@/lib/arrival";
+import { DEMO_RESERVATION, isPartnerBooking, needsSetup, LOCKED_STATUSES, blankAnswers, mxToday, toPicks, GUIDE_SECTIONS, type Reservation, type StaySetup } from "@/lib/arrival";
 import { conciergeReady, getReservation } from "@/lib/concierge";
 import { familyView } from "@/lib/groceryList";
 import { getSession } from "@/lib/conciergeAuth";
@@ -137,6 +137,28 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
   else if (conciergeReady()) reservation = await getReservation(params.code).catch(() => null);
   if (!reservation) notFound();
 
+  // Demo preview of a closed guide opened by the concierge: /arrival/demo?open=group,meals (never saves)
+  if (params.code === "demo" && typeof searchParams?.open === "string") {
+    const sections = GUIDE_SECTIONS.map((x) => x.key).filter((k) => String(searchParams.open).split(",").includes(k));
+    const base = blankAnswers(reservation);
+    const savory = villaDiningCategories.find((c) => c.slug === "breakfast")?.subcategories.find((x) => x.slug === "savory-breakfast-options")?.dishes.slice(4, 6) || [];
+    reservation = {
+      ...reservation,
+      code: "demo",
+      submittedAt: "2026-12-01T12:00:00Z",
+      guideOpen: { sections, until: mxToday(), at: "2026-12-02T12:00:00Z" },
+      answers: {
+        ...base,
+        main: { name: "Alex Johnson", email: "alex@example.com", phone: "+1 512 555 0148", address: "1200 Lake Austin Blvd, Austin, TX" },
+        people: ["Alex Johnson", "Linda Johnson", "Mark Johnson", "Susan Johnson"].map((name, i) => ({ name, age: String(45 + i) })),
+        transport: "no", ownMode: "car", ownArrival: { ...base.ownArrival, time: "4:00 pm" }, ownDeparture: { ...base.ownDeparture, time: "10:00 am" },
+        grocery: "no", juice: ["orange"],
+        meals: base.meals.map((m, i) => (i > 0 && i < 3 ? { ...m, breakfast: { ...m.breakfast, savory: toPicks(savory.map((d) => ({ dish: d.title, adults: 2, children: 0 }))) } } : m)),
+        confirmName: "Alex Johnson", confirmed: true,
+      },
+    };
+  }
+
   // Mexican Reserve bookings: closed until the concierge chooses what the rental includes,
   // so the guest never sees meals or golf carts that their villa doesn't offer.
   // Services the concierge already requested or confirmed can't be changed from the guide.
@@ -153,6 +175,7 @@ export default async function ArrivalPage({ params, searchParams }: { params: { 
   const concierge = staff ? { email: staff.email, panel: `/concierge/${encodeURIComponent(reservation.id)}` } : null;
   const { services: _omit, groceryFamilies: fams, ...guestView } = reservation as Reservation & { services?: unknown };
   void _omit;
+  if (guestView.guideOpen) guestView.guideOpen = { ...guestView.guideOpen, by: undefined }; // not the team's email
   // Other families sending their own grocery list: names, contact and link only (never their list)
   const families = (fams || []).map((f) => familyView(f, reservation!.villa, reservation!.checkIn));
 
