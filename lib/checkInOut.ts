@@ -48,6 +48,16 @@ export function checkInMoment(r: Reservation, a: ArrivalAnswers | null | undefin
 
 /** lateOk = the late check-out is confirmed. */
 export function checkOutMoment(r: Reservation, a: ArrivalAnswers | null | undefined, lateOk = false, byHand: HandTransfer[] = []): StayMoment {
+  return leaving(r, a, lateOk, byHand, false);
+}
+
+/** When the main guest LEAVES the villa (their pickup, or when they drive off) — for maintenance.
+ *  A flight on a later day, or no departure in the guide: the property's check-out time. */
+export function leaveVillaMoment(r: Reservation, a: ArrivalAnswers | null | undefined, lateOk = false, byHand: HandTransfer[] = []): StayMoment {
+  return leaving(r, a, lateOk, byHand, true);
+}
+
+function leaving(r: Reservation, a: ArrivalAnswers | null | undefined, lateOk: boolean, byHand: HandTransfer[], pickup: boolean): StayMoment {
   const official = parseTime(setupOf(r).checkOutTime) ?? 11 * 60;
   const limit = Math.max(official, (lateOk ? parseTime(a?.lateCheckout?.time || "") : null) ?? 0);
   // When the main guest leaves the villa, in minutes (null = unknown)
@@ -72,9 +82,10 @@ export function checkOutMoment(r: Reservation, a: ArrivalAnswers | null | undefi
     out = a.ownMode === "car" ? parseTime(o.time) : leaves(o);
   } else {
     const f = mainGuestOf(byHand, mainName(r, a));
-    if (!f) return at(r.checkOut, limit);
+    if (!f) return pickup ? { date: r.checkOut, time: "", party: "" } : at(r.checkOut, limit); // maintenance: still unknown
     out = f.mins;
   }
   if (out === null) return { date, time: "", party };
+  if (pickup) return at(date, out, party);
   return at(date, date === r.checkOut ? Math.min(out - 60, limit) : out - 60, party);
 }
