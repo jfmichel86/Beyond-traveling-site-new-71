@@ -3,7 +3,8 @@
 // Google Workspace accounts (@beyondtravelingmx.com or @mexicanreserve.com). No extra service or package:
 // Google's OAuth + a signed cookie.
 // Vercel env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, CONCIERGE_SESSION_SECRET
-// (optional CONCIERGE_ALLOWED_EMAILS = comma-separated list to restrict further).
+// (optional CONCIERGE_ALLOWED_EMAILS = comma-separated list to restrict further; checked on every visit,
+// so removing someone from it closes their open sessions too).
 // Server-only.
 // ─────────────────────────────────────────────────────────────
 
@@ -40,7 +41,8 @@ function verify(token: string | undefined): ConciergeSession | null {
   if (good.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(good), Buffer.from(sig))) return null;
   try {
     const s = JSON.parse(Buffer.from(body, "base64url").toString()) as ConciergeSession;
-    return s.exp > Date.now() ? s : null;
+    // Someone taken off CONCIERGE_ALLOWED_EMAILS is signed out at once, even with a session still valid
+    return s.exp > Date.now() && isAllowed(s.email) ? s : null;
   } catch {
     return null;
   }
